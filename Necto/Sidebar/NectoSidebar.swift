@@ -95,6 +95,8 @@ struct SidebarFolderRenameSheet: View {
             try rename(name)
         } catch NectoPluginSidebarSection.ValidationError.emptyFolderName {
             failure = NectoL10n.text("Enter a folder name.")
+        } catch NectoPluginSidebarSection.ValidationError.invalidFolderNameCharacters {
+            failure = NectoL10n.text("A folder name cannot contain line breaks, tabs or control characters.")
         } catch NectoPluginSidebarSection.ValidationError.duplicateFolderName {
             failure = NectoL10n.text("A folder with that name already exists here.")
         } catch {

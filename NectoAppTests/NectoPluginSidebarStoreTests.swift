@@ -179,19 +179,20 @@ struct NectoPluginSidebarStoreTests {
         let created = try state.editFolderForCLI(.create(name: " Archive "), in: .device)
         let id = try #require(created["folderID"]?.stringValue.flatMap(UUID.init(uuidString:)))
         #expect(created["section"] == "device")
-        #expect(created["name"] == "Archive(1)")
+        #expect(created["name"] == "Archive 2")
         #expect(created["changed"] == true)
         #expect(state[.device].folder(withID: sibling.id)?.isCollapsed == true)
         #expect(state[.device].folder(withID: removed.id)?.isCollapsed == true)
         #expect(state[.device].folder(withID: id)?.isCollapsed == false)
 
-        let renamed = try state.editFolderForCLI(.rename(id: id, name: " New Name "), in: .device)
+        let longName = String(repeating: "테스트 Café 👨‍👩‍👧‍👦 ", count: 10) + "Archive"
+        let renamed = try state.editFolderForCLI(.rename(id: id, name: " \n\(longName)\t "), in: .device)
         #expect(renamed["folderID"] == .string(id.uuidString))
-        #expect(renamed["name"] == "New Name")
+        #expect(renamed["name"] == .string(longName))
         #expect(renamed["changed"] == true)
         let key = Store.Kind.device.sectionKey
         let saved = fixture.defaults.data(forKey: key)
-        let unchanged = try state.editFolderForCLI(.rename(id: id, name: " New Name "), in: .device)
+        let unchanged = try state.editFolderForCLI(.rename(id: id, name: longName), in: .device)
         #expect(unchanged["changed"] == false)
         #expect(fixture.defaults.data(forKey: key) == saved)
 
@@ -200,7 +201,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(deleted["deleted"] == true)
         #expect(state[.device].items == [
             .plugin("front"), .folder(sibling), .plugin("offline"), .plugin("saved-child"), .plugin("tail"),
-            .folder(.init(id: id, name: "New Name")),
+            .folder(.init(id: id, name: longName)),
         ])
         #expect(NectoPluginSidebarState(store: fixture.store)[.device] == state[.device])
         #expect(try fixture.store.load(.desktop) == desktop)
@@ -219,8 +220,11 @@ struct NectoPluginSidebarStoreTests {
         let key = Store.Kind.desktop.sectionKey
         let saved = fixture.defaults.data(forKey: key)
         let unknown = UUID()
+        let invalidName = "A folder name cannot contain line breaks, tabs or control characters."
         let cases: [(NectoSidebarRequest.FolderEdit, String)] = [
             (.create(name: " \n"), "A folder name cannot be empty."),
+            (.create(name: "Tools\nArchive"), invalidName),
+            (.rename(id: folder.id, name: "Tools\tArchive"), invalidName),
             (.rename(id: sibling.id, name: "Tools"), "A folder already has that name in this section."),
             (.delete(id: unknown), "The folder does not exist in this section."),
         ]
@@ -782,6 +786,19 @@ struct NectoPluginSidebarStoreTests {
             fixture.defaults.set(Data(json.utf8), forKey: key)
             #expect(try fixture.store.load(.desktop).items.isEmpty)
         }
+    }
+
+    @Test("A saved folder name with an internal line break resets the section")
+    func rejectInvalidSavedFolderName() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let invalid: [Section.Item] = [.folder(.init(name: "Tools\nArchive", pluginIDs: ["sample"]))]
+        let saved = try JSONEncoder().encode(["items": invalid])
+        let key = Store.Kind.desktop.sectionKey
+        fixture.defaults.set(saved, forKey: key)
+
+        #expect(try fixture.store.load(.desktop) == Section())
+        #expect(fixture.defaults.data(forKey: key) != saved)
     }
 
     @Test("Disabling a Desktop plugin keeps its former folder and re-enabling it lists it at the root")

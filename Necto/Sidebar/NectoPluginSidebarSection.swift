@@ -91,6 +91,7 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
 
     enum ValidationError: Error, Equatable, CustomStringConvertible {
         case emptyFolderName
+        case invalidFolderNameCharacters
         case duplicateFolderName
         case duplicateFolderID
         case duplicatePluginID
@@ -101,6 +102,7 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         var description: String {
             switch self {
             case .emptyFolderName: "A folder name cannot be empty."
+            case .invalidFolderNameCharacters: "A folder name cannot contain line breaks, tabs or control characters."
             case .duplicateFolderName: "A folder already has that name in this section."
             case .duplicateFolderID: "A folder ID appears more than once in this section."
             case .duplicatePluginID: "A plugin ID appears more than once in this section."
@@ -130,6 +132,9 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
                 guard folderIDs.insert(folder.id).inserted else { throw ValidationError.duplicateFolderID }
                 folder.name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !folder.name.isEmpty else { throw ValidationError.emptyFolderName }
+                guard !folder.name.unicodeScalars.contains(where: {
+                    $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
+                }) else { throw ValidationError.invalidFolderNameCharacters }
                 guard folderNames.insert(folder.name).inserted else { throw ValidationError.duplicateFolderName }
                 for id in folder.pluginIDs {
                     guard pluginIDs.insert(id).inserted else { throw ValidationError.duplicatePluginID }
@@ -201,9 +206,9 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         })
         let baseName = defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = baseName
-        var suffix = 1
+        var suffix = 2
         while names.contains(name) {
-            name = "\(baseName)(\(suffix))"
+            name = "\(baseName) \(suffix)"
             suffix += 1
         }
         return try createFolder(named: name)

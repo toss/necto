@@ -152,6 +152,8 @@ struct NectoPluginSidebarRows: View {
                 .frame(width: SidebarItem.iconWidth)
                 .accessibilityHidden(true)
             Text(folder.name)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
         return label
             .font(.necto(.label, scale: scale))

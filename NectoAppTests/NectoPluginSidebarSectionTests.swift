@@ -232,16 +232,18 @@ struct NectoPluginSidebarSectionTests {
 
     @Test("Default folder names use the first free suffix in the section")
     func createDefaultFolders() throws {
-        let first = Folder(name: "New Folder")
-        let third = Folder(name: "New Folder(2)")
-        var section = try Section(items: [.folder(first), .folder(third)])
+        var section = Section()
+        let first = try section.createFolder(defaultName: " \tNew Folder\n")
         let second = try section.createFolder(defaultName: "New Folder")
+        let third = try section.createFolder(defaultName: "New Folder")
+        try section.deleteFolder(second)
+        let revivedSecond = try section.createFolder(defaultName: "New Folder")
         let fourth = try section.createFolder(defaultName: "New Folder")
         #expect(section.items == [
-            .folder(first),
-            .folder(third),
-            .folder(.init(id: second, name: "New Folder(1)")),
-            .folder(.init(id: fourth, name: "New Folder(3)")),
+            .folder(.init(id: first, name: "New Folder")),
+            .folder(.init(id: third, name: "New Folder 3")),
+            .folder(.init(id: revivedSecond, name: "New Folder 2")),
+            .folder(.init(id: fourth, name: "New Folder 4")),
         ])
     }
 
@@ -347,6 +349,23 @@ struct NectoPluginSidebarSectionTests {
         }
         #expect(section == original)
         #expect(throws: Section.ValidationError.emptyFolderName) {
+            try section.renameFolder(folder.id, to: name)
+        }
+        #expect(section == original)
+    }
+
+    @Test("Folder names reject internal line breaks, tabs and control characters after trimming", arguments: [
+        "Tools\nArchive", "Tools\tArchive", "Tools\u{0000}Archive", "Tools\u{007F}Archive", "Tools\u{0085}Archive",
+        "Tools\u{2028}Archive", "Tools\u{2029}Archive",
+    ])
+    func rejectInvalidNames(_ name: String) throws {
+        let folder = Folder(name: "Tools")
+        var section = try Section(items: [.folder(folder)])
+        let original = section
+        #expect(throws: Section.ValidationError.invalidFolderNameCharacters) {
+            try section.createFolder(named: " \n\(name)\t ")
+        }
+        #expect(throws: Section.ValidationError.invalidFolderNameCharacters) {
             try section.renameFolder(folder.id, to: name)
         }
         #expect(section == original)

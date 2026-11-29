@@ -249,5 +249,6 @@
 "Expanded" = "펼쳐짐";
 "Collapsed" = "접힘";
 "Enter a folder name." = "폴더 이름을 입력해 주세요.";
+"A folder name cannot contain line breaks, tabs or control characters." = "폴더 이름에 줄바꿈, 탭 또는 제어 문자를 사용할 수 없어요.";
 "A folder with that name already exists here." = "이 위치에 같은 이름의 폴더가 있어요.";
 "Could not save the folder." = "폴더를 저장하지 못했어요.";

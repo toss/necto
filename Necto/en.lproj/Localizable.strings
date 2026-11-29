@@ -249,5 +249,6 @@
 "Expanded" = "Expanded";
 "Collapsed" = "Collapsed";
 "Enter a folder name." = "Enter a folder name.";
+"A folder name cannot contain line breaks, tabs or control characters." = "A folder name cannot contain line breaks, tabs or control characters.";
 "A folder with that name already exists here." = "A folder with that name already exists here.";
 "Could not save the folder." = "Could not save the folder.";
