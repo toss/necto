@@ -241,6 +241,12 @@ if (sidebarFolders) sidebarFolders.innerHTML = `
     <div class="gallery-folder-children">
       <div class="necto-sidebar-item gallery-plugin-disabled">${logIcon}<span>Events</span><span class="necto-trailing">off</span></div>
     </div>
+  </details>
+  <details class="gallery-folder-selection">
+    <summary class="necto-sidebar-item">${disclosure}${folderIcon}<span>Diagnostics</span></summary>
+    <div class="gallery-folder-children">
+      <div class="necto-sidebar-item gallery-selected-plugin">${gaugeIcon}<span>Performance</span><span class="necto-trailing">0.2.0</span></div>
+    </div>
   </details>`;
 
 const updateDot = '<span class="update-dot" role="img" aria-label="Update available" title="Update available"></span>';

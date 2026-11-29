@@ -59,11 +59,16 @@ struct NectoPluginSidebarRows: View {
             case .plugin:
                 pluginEntry(entry)
             case .folder(let folder):
+                let isSelected = folder.isCollapsed && selectedPluginID.map {
+                    plugins[$0] != nil && folder.pluginIDs.contains($0)
+                } == true
                 DisclosureGroup(isExpanded: expansion(for: folder)) {
                     folderPlugins(folder.id)
                 } label: {
-                    folderLabel(folder)
-                        .modifier(FolderHover(scale: scale, leadingExtension: Self.backgroundLeadingExtension))
+                    folderLabel(folder, isSelected: isSelected)
+                        .modifier(FolderHighlight(
+                            isSelected: isSelected, scale: scale, leadingExtension: Self.backgroundLeadingExtension
+                        ))
                         .overlay { dropRegions(for: row, center: .into(parentID: folder.id)) }
                         .tag(entry.id)
                         .listRowSeparator(.hidden)
@@ -146,7 +151,7 @@ struct NectoPluginSidebarRows: View {
         .plainRow(isSelected: isSelected)
     }
 
-    private func folderLabel(_ folder: Section.Folder) -> some View {
+    private func folderLabel(_ folder: Section.Folder, isSelected: Bool) -> some View {
         let label = HStack(spacing: Self.iconSpacing) {
             Image(systemName: "folder")
                 .frame(width: SidebarItem.iconWidth)
@@ -157,9 +162,10 @@ struct NectoPluginSidebarRows: View {
         }
         return label
             .font(.necto(.label, scale: scale))
-            .foregroundStyle(NectoTheme.textSecondary)
+            .foregroundStyle(isSelected ? NectoTheme.text : NectoTheme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("sidebar.plugin.folder.\(kind.rawValue).\(folder.id.uuidString)")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .contextMenu {
                 Button(NectoL10n.text("Rename Folder")) { actions.renameFolder(folder) }
                 Button(NectoL10n.text("Delete Folder"), role: .destructive) { actions.deleteFolder(folder.id) }
@@ -167,7 +173,8 @@ struct NectoPluginSidebarRows: View {
     }
 }
 
-private struct FolderHover: ViewModifier {
+private struct FolderHighlight: ViewModifier {
+    let isSelected: Bool
     let scale: CGFloat
     let leadingExtension: CGFloat
     @State private var isHovering = false
@@ -176,7 +183,7 @@ private struct FolderHover: ViewModifier {
         content
             .background {
                 RoundedRectangle(cornerRadius: NectoTheme.radiusControl)
-                    .fill(isHovering ? NectoTheme.hover : .clear)
+                    .fill(isSelected ? NectoTheme.selected : isHovering ? NectoTheme.hover : .clear)
                     .frame(height: NectoTheme.rowHeight * scale)
                     .padding(.leading, -leadingExtension)
                     .padding(.trailing, 8)

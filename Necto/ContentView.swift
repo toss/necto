@@ -327,6 +327,7 @@ struct ContentView: View {
         context: NectoPluginSidebarDrag.Context
     ) -> some View {
         let section = context[kind]
+        let selectedPlugin = window.isShowingSettings ? nil : selectedPluginAnchor
         func allowsDrop(to destination: NectoPluginSidebarSection.MoveDestination) -> Bool {
             context == sidebarDragContext && sidebarDrag.allowsDrop(to: destination, in: kind, context: context)
         }
@@ -337,7 +338,7 @@ struct ContentView: View {
             ),
             plugins: Dictionary((active + disabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             scale: scale,
-            selectedPluginID: window.isShowingSettings ? nil : window.selectedPluginID,
+            selectedPluginID: selectedPlugin?.kind == kind ? selectedPlugin?.id : nil,
             actions: .init(
                 expandFolder: { setFolderExpanded($1, folderID: $0, in: kind) },
                 renameFolder: { folderToRename = FolderRename(kind: kind, folder: $0) },
