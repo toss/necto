@@ -55,6 +55,92 @@ can reach. Anything belonging to the app under test is an app bridge, including
 the ones Necto ships: `NectoNetworkPlugin` declares its own contracts and answers them
 from the app's own records, and nothing here knows it by name.
 
+### HTTP — `necto.desktop.http.request`
+
+Version 1, `once`. Sends an HTTPS request from the Mac with `URLSession`, so the
+server does not have to allow the plugin's WebView origin through CORS. Bind it in
+the manifest and call the plugin's operation ID through `necto.desktop.send(...)`.
+Desktop installation approval covers this binding; there is no per-request prompt.
+
+| Direction | Field | Meaning |
+| --- | --- | --- |
+| Input | `url` | Required absolute HTTPS URL |
+| Input | `method` | Required HTTP method, such as `GET` or `POST` |
+| Input | `headers?` | Object of header names and string values; each name once, in any case |
+| Input | `bodyBase64?` | Request bytes encoded as Base64; omit for no body |
+| Output | `status` | Final HTTP status code |
+| Output | `ok` | Whether `status` is in the range 200–299 |
+| Output | `headers` | Response headers, with names in lowercase |
+| Output | `bodyBase64` | Response bytes encoded as Base64; an empty body is `""` |
+
+Base64 is only how bytes cross the JSON bridge; the server receives the decoded
+bytes. The plugin chooses the content type, encoding and authentication headers.
+Headers that `URLSession` manages itself, such as `Host` and `Content-Length`, may be
+ignored. HTTP URLs, including localhost, are rejected.
+
+HTTPS redirects are followed. A redirect to another scheme fails with
+`PROVIDER_FAILED`, and a redirect to another origin drops `Authorization` and
+`Cookie`. The final response is returned whatever its status: the bridge does not
+retry or decide what a status means.
+
+Malformed input returns `INVALID_INPUT`. Connection and TLS failures return
+`PROVIDER_FAILED` with `details.urlErrorCode`, the value of Foundation's
+`URLError.Code`; error details never contain the URL, headers or body. The
+manifest's `timeoutMs` covers the whole request, including redirects and the
+response body, and returns `TIMEOUT`. Cancellation and page teardown stop the
+request, but cannot undo what the server already received.
+
+Requests share one ephemeral session with no cache, stored credentials or cookie
+storage. A response's `Set-Cookie` is returned as a header and not kept. Bodies are
+held in memory.
+
+For example, declare an operation:
+
+```json
+{
+  "id": "api.request",
+  "title": "Call the API",
+  "description": "Send a request to the service this plugin works with",
+  "kind": "once",
+  "binding": { "name": "necto.desktop.http.request", "version": 1 },
+  "inputSchema": {
+    "type": "object",
+    "required": ["url", "method"],
+    "properties": {
+      "url": { "type": "string" },
+      "method": { "type": "string", "enum": ["GET", "POST"] },
+      "headers": { "type": "object" },
+      "bodyBase64": { "type": "string" }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["status", "ok", "headers", "bodyBase64"]
+  },
+  "timeoutMs": 30000
+}
+```
+
+Then encode and decode JSON around the call:
+
+```ts
+const toBase64 = (text: string) =>
+  btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
+const fromBase64 = (base64: string) =>
+  new TextDecoder().decode(Uint8Array.from(atob(base64), char => char.charCodeAt(0)));
+
+const response = await necto.desktop.send("api.request", {
+  url: "https://api.example.com/items",
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  bodyBase64: toBase64(JSON.stringify({ name: "example" })),
+});
+if (response.ok) {
+  const item = JSON.parse(fromBase64(response.bodyBase64));
+}
+```
+
 ### Storage — `necto.desktop.storage.*`
 
 Isolated by plugin principal, and by selected target when there is one. No other
