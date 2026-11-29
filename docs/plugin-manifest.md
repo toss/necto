@@ -64,10 +64,11 @@ source confirmation again. Device plugins trust the app developer who registers 
 Every call still validates its route and payload; shell execution also checks its
 separate runtime policy.
 
-Device plugins cannot call `necto.desktop.shell.*`, including authorization requests.
-The host returns `PERMISSION_DENIED` even with saved shell grants or Global Full
-Access. Existing panels still load; their device and other desktop operations keep
-their existing behavior.
+Device plugins cannot call `necto.desktop.shell.*`, including authorization requests,
+or `necto.desktop.http.request`. Both reach beyond Necto from the Mac, and nobody at
+the Mac approved a device plugin. The host returns `PERMISSION_DENIED` even with saved
+shell grants or Global Full Access. Existing panels still load; their device and other
+desktop operations keep their existing behavior.
 
 A plugin reaches Necto one of two ways, and the way is decided by what it binds:
 
@@ -169,6 +170,7 @@ the individual access levels. Keep it off when testing permission isolation.
 | Binds `necto.device.*` | Yes | Refused at install |
 | Binds `necto.desktop.*` | Yes | Yes |
 | Calls `necto.desktop.shell.*` | Refused | Subject to shell policy |
+| Calls `necto.desktop.http.request` | Refused | Yes |
 | Appears | While its app is connected | Always |
 | The agreement | Adding the package to the app | The install dialog |
 | Removal | Remove the package from the app | Settings, or delete the folder |

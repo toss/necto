@@ -251,6 +251,24 @@ func deviceShellSubscriptionsAreDenied() async throws {
     #expect(error?.code == .permissionDenied)
 }
 
+@Test("A device plugin cannot send HTTP requests from the Mac, though a desktop plugin can")
+func deviceHTTPRequestsAreDenied() async throws {
+    let registry = makeRegistry()
+    let target = NectoTarget(deviceID: "fixture", appBundleID: "com.example.fixture")
+    let binding = makeBinding(name: NectoHTTPRequestProvider.key)
+    await registry.registerHostProvider(StubProvider(binding: binding))
+    let manifest = makeManifest(binding: binding)
+    try await registry.installDevice(manifest: manifest, sourceIdentity: "device:com.example.fixture", for: target)
+    #expect(await registry.context(pluginID: manifest.id, target: target)?.operations.map(\.available) == [false])
+    let error = await #expect(throws: NectoBridgeError.self) {
+        try await registry.invoke(pluginID: manifest.id, operationID: "records.list", target: target)
+    }
+    #expect(error?.code == .permissionDenied)
+
+    try await registry.install(manifest: manifest, sourceIdentity: "fixture")
+    #expect(try await registry.invoke(pluginID: manifest.id, operationID: "records.list", target: nil) == ["ok": true])
+}
+
 private struct LiveStreamProvider: NectoOperationProvider {
     let descriptor: NectoBridgeDescriptor
     let stream: AsyncThrowingStream<NectoJSONValue, any Error>

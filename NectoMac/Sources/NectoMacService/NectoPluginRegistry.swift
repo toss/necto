@@ -34,9 +34,12 @@ public actor NectoPluginRegistry {
         }
     }
 
-    private static let shellBridgeNames: Set<String> = [
+    /// Bridges that reach beyond Necto from the Mac. A device plugin is never approved
+    /// by the person at the Mac, so it cannot use them.
+    private static let deviceRefusedBridgeNames: Set<String> = [
         NectoShellExecuteProvider.key,
         NectoShellAuthorizationProvider.key,
+        NectoHTTPRequestProvider.key,
     ]
 
     private var installed: [String: InstalledPlugin] = [:]
@@ -442,8 +445,8 @@ public actor NectoPluginRegistry {
         plugin: InstalledPlugin,
         target: NectoTarget?
     ) -> String? {
-        if plugin.source == .device, Self.shellBridgeNames.contains(operation.binding.name) {
-            return "Device plugins cannot access desktop shell bridges"
+        if plugin.source == .device, Self.deviceRefusedBridgeNames.contains(operation.binding.name) {
+            return "Device plugins cannot use \(operation.binding.name)"
         }
         if operation.binding.requiresTarget, target == nil {
             return "Select a connected app to use this operation"
@@ -464,7 +467,7 @@ public actor NectoPluginRegistry {
         plugin: InstalledPlugin,
         target: NectoTarget?
     ) -> NectoBridgeErrorCode {
-        if plugin.source == .device, Self.shellBridgeNames.contains(operation.binding.name) {
+        if plugin.source == .device, Self.deviceRefusedBridgeNames.contains(operation.binding.name) {
             return .permissionDenied
         }
         if operation.binding.requiresTarget, target == nil {
