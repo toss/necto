@@ -289,14 +289,6 @@ struct ContentView: View {
             SidebarGroup(title: NectoL10n.text(title), scale: scale)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                Button { createFolder(in: kind) } label: {
-                    Image(systemName: "folder.badge.plus")
-                }
-                .buttonStyle(SidebarIconButtonStyle(scale: scale))
-                .help(NectoL10n.text("New Folder"))
-                .accessibilityLabel(NectoL10n.text("New Folder"))
-                .accessibilityIdentifier("sidebar.plugin.folder.create.\(kind.rawValue)")
-
                 if showsSearch {
                     SidebarPluginSearch(
                         devicePlugins: window.activeDevicePlugins + window.disabledDevicePlugins,
@@ -307,6 +299,14 @@ struct ContentView: View {
                         isSearching: $isSearchingPlugins
                     )
                 }
+
+                Button { createFolder(in: kind) } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+                .buttonStyle(SidebarIconButtonStyle(scale: scale))
+                .help(NectoL10n.text("New Folder"))
+                .accessibilityLabel(NectoL10n.text("New Folder"))
+                .accessibilityIdentifier("sidebar.plugin.folder.create.\(kind.rawValue)")
             }
             .padding(.trailing, 12)
             .padding(.top, 8)

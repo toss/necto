@@ -228,7 +228,7 @@ const sidebarFolders = document.getElementById("sidebar-folders");
 if (sidebarFolders) sidebarFolders.innerHTML = `
   <div class="necto-sidebar-group gallery-plugin-group">
     <span>Desktop Plugins</span>
-    <span class="gallery-folder-actions" aria-hidden="true"><span>${newFolderIcon}</span><span>${searchIcon}</span></span>
+    <span class="gallery-folder-actions" aria-hidden="true"><span>${searchIcon}</span><span>${newFolderIcon}</span></span>
   </div>
   <details open>
     <summary class="necto-sidebar-item gallery-insertion-drop-target">${disclosure}${folderIcon}<span>Tools</span></summary>
