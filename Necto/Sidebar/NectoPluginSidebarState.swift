@@ -88,7 +88,7 @@ final class NectoPluginSidebarState {
             let firstDisabled = kind == .device && disabledIDs.contains(first.id)
             let secondDisabled = kind == .device && disabledIDs.contains(second.id)
             if firstDisabled != secondDisabled { return !firstDisabled }
-            return (first.name, first.id) < (second.name, second.id)
+            return NectoPluginLibrary.isOrderedByNameAndID(first, before: second)
         }.map(\.id)
     }
 

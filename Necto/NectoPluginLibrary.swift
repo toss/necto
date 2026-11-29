@@ -107,7 +107,11 @@ struct NectoPluginLibrary {
 
     // MARK: Order
 
-    /// IDs missing from the saved order appear at the end, sorted by name.
+    static func isOrderedByNameAndID(_ first: NectoPluginManifest, before second: NectoPluginManifest) -> Bool {
+        (first.name, first.id) < (second.name, second.id)
+    }
+
+    /// IDs missing from the saved order appear at the end, sorted by name, then ID.
     static func sorted(_ plugins: [NectoInstalledPlugin], by order: [String]) -> [NectoInstalledPlugin] {
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
 
@@ -116,7 +120,7 @@ struct NectoPluginLibrary {
             case let (first?, second?): first < second
             case (.some, .none): true
             case (.none, .some): false
-            case (.none, .none): first.manifest.name < second.manifest.name
+            case (.none, .none): isOrderedByNameAndID(first.manifest, before: second.manifest)
             }
         }
     }

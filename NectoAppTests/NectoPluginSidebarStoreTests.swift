@@ -84,6 +84,79 @@ struct NectoPluginSidebarStoreTests {
         #expect(state[.device] == device)
     }
 
+    @Test("Device sidebar rows and CLI share unplaced ordering and keep saved placements")
+    func deviceSidebarDefaultOrder() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let folder = Section.Folder(
+            name: "Tools", pluginIDs: ["folder-zulu", "offline-child", "folder-alpha"], isCollapsed: true
+        )
+        let saved = try Section(items: [
+            .plugin("saved-disabled"), .folder(folder), .plugin("offline-root"), .plugin("saved-active"),
+        ])
+        try fixture.store.save(saved, for: .device)
+        let state = NectoPluginSidebarState(store: fixture.store)
+        let disabled: Set<String> = ["saved-disabled", "folder-zulu", "a-disabled", "b-disabled", "y-disabled"]
+        let catalog = [
+            plugin(id: "z-active", name: "Logs"), plugin(id: "y-disabled", name: "Audit"),
+            plugin(id: "saved-active", name: "Alpha"), plugin(id: "a-disabled", name: "Zulu"),
+            plugin(id: "folder-alpha", name: "Alpha"), plugin(id: "a-active", name: "Logs"),
+            plugin(id: "b-disabled", name: "Audit"), plugin(id: "first-active", name: "Console"),
+            plugin(id: "folder-zulu", name: "Zulu"), plugin(id: "saved-disabled", name: "Zulu"),
+        ]
+
+        func visibleRows() -> [Section.Row] {
+            let section = state[.device]
+            let activeIDs = NectoPluginLibrary.sorted(catalog.filter { !disabled.contains($0.id) }, by: section.pluginIDs).map(\.id)
+            let disabledIDs = NectoPluginLibrary.sorted(catalog.filter { disabled.contains($0.id) }, by: section.pluginIDs).map(\.id)
+            return section.visibleRows(activePluginIDs: activeIDs, disabledPluginIDs: disabledIDs)
+        }
+
+        let savedRows: [Section.Item.ID] = [.plugin("saved-disabled"), .folder(folder.id), .plugin("saved-active")]
+        let savedRoots = ["saved-disabled", folder.id.uuidString, "offline-root", "saved-active"]
+        let unplaced = ["first-active", "a-active", "z-active", "b-disabled", "y-disabled", "a-disabled"]
+        let rows = visibleRows()
+        #expect(rows.map(\.id) == savedRows + unplaced.map(Section.Item.ID.plugin))
+        #expect(rows.filter(\.isDimmed).map(\.id) == [
+            .plugin("saved-disabled"), .plugin("b-disabled"), .plugin("y-disabled"), .plugin("a-disabled"),
+        ])
+        let listed = try #require(state.listForCLI(.device, catalog: catalog, disabledIDs: disabled)["items"]?.arrayValue)
+        #expect(listed.map { $0["id"]?.stringValue } == savedRoots + unplaced)
+        let listedFolder = listed.first { $0["id"]?.stringValue == folder.id.uuidString }
+        #expect(listedFolder?["children"]?.arrayValue?.map { $0["id"]?.stringValue } == folder.pluginIDs)
+        #expect(listed.contains { $0["id"] == "offline-root" && $0["available"] == false })
+        #expect(state[.device] == saved)
+
+        let moved = try state.moveForCLI(
+            .init(item: .plugin("first-active"), after: .plugin("z-active")),
+            in: .device, catalog: catalog, disabledIDs: disabled
+        )
+        #expect(moved.changed)
+        let reordered = ["a-active", "z-active", "first-active", "b-disabled", "y-disabled", "a-disabled"]
+        #expect(try fixture.store.load(.device).items == saved.items + reordered.map(Section.Item.plugin))
+        #expect(visibleRows().map(\.id) == savedRows + reordered.map(Section.Item.ID.plugin))
+    }
+
+    @Test("Desktop sidebar rows hide disabled plugins while CLI sorts the full catalog")
+    func desktopSidebarDefaultOrder() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let state = NectoPluginSidebarState(store: fixture.store)
+        let disabled: Set<String> = ["m-disabled"]
+        let catalog = [
+            plugin(id: "z-visible", name: "Logs"), plugin(id: "m-disabled", name: "Logs"),
+            plugin(id: "a-visible", name: "Logs"),
+        ]
+        let section = state[.desktop]
+        let activeIDs = NectoPluginLibrary.sorted(catalog.filter { !disabled.contains($0.id) }, by: section.pluginIDs).map(\.id)
+        #expect(section.visibleRows(activePluginIDs: activeIDs, disabledPluginIDs: []).map(\.id) == [
+            .plugin("a-visible"), .plugin("z-visible"),
+        ])
+        let listed = try #require(state.listForCLI(.desktop, catalog: catalog, disabledIDs: disabled)["items"]?.arrayValue)
+        #expect(listed.map { $0["id"]?.stringValue } == ["a-visible", "m-disabled", "z-visible"])
+        #expect(listed.contains { $0["id"] == "m-disabled" && $0["enabled"] == false })
+    }
+
     @Test("CLI folder edits preserve other folders and promote saved plugins in place")
     func sidebarFolderEdits() throws {
         let fixture = try Fixture()
