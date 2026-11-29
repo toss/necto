@@ -151,6 +151,8 @@ enum NectoBridgeWording {
             NectoL10n.text("Runs Bash commands on this Mac, subject to the Shell Access policy in Settings.")
         case "necto.desktop.shell.authorization.request":
             NectoL10n.text("Asks you to add exact Bash commands to this plugin's approved list.")
+        case "necto.desktop.http.request":
+            NectoL10n.text("Sends HTTPS requests from this Mac.")
         case "necto.desktop.background.keepAlive":
             NectoL10n.text("Keeps running while other panels are visible. Disabling the plugin stops it.")
         case "necto.desktop.notifications.requestAuthorization", "necto.desktop.notifications.status", "necto.desktop.notifications.show":
