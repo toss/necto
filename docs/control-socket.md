@@ -148,9 +148,8 @@ accepts `--json`. All apps share one Device layout. Desktop has its own layout.
 ```bash
 necto sidebar list --section device --json
 necto sidebar folder create 'Traffic' --section device --json
-necto sidebar folder create 'Requests' --section device --parent "$folder_id" --json
 necto sidebar folder rename "$folder_id" 'Network' --section device
-necto sidebar move "plugin:$plugin_id" --section device --parent "$folder_id" --before "folder:$child_id"
+necto sidebar move "plugin:$plugin_id" --section device --parent "$folder_id"
 necto sidebar folder delete "$folder_id" --section device --json
 ```
 
@@ -174,12 +173,11 @@ anchor. A move to the current position, including before or after itself, succee
 with `changed: false` and skips the write.
 
 Folder creation assigns an available name by adding a numeric suffix when needed.
-Renaming to a sibling folder's name fails. Renaming to the current name succeeds
-with `changed: false`. Deleting a folder promotes its direct children into its
-former position, in order. Moving or promoting a folder adds a suffix if a sibling
-folder already has its name. A folder can be up to three levels deep, with plugin rows
-at depth four. A folder cannot move into itself or its descendants. CLI edits
-preserve existing collapse states and window selection. New folders start expanded.
+Folders are created and reordered at the section root. Only plugins can move
+into a folder. Renaming to a folder name already used in the section fails.
+Renaming to the current name succeeds with `changed: false`. Deleting a folder
+moves its plugins to its former position in order. CLI edits preserve existing
+collapse states and window selection. New folders start expanded.
 The commands edit the saved arrangement only.
 
 ### Sidebar socket input and results
@@ -190,15 +188,16 @@ Send `kind: "sidebar"` with `input.section` set to `device` or `desktop` and
 | Action | Other input fields |
 | --- | --- |
 | `list` | None |
-| `createFolder` | `name`, optional `parentID` |
+| `createFolder` | `name` |
 | `renameFolder` | `folderID`, `name` |
 | `deleteFolder` | `folderID` |
 | `move` | Typed `item`, optional `parentID`, optional `before` or `after` |
 
 `list` returns `section` and an ordered `items` array. Folder nodes carry
-`kind: "folder"`, `id` (UUID), `name`, `isCollapsed`, and `children`. Plugin nodes
-carry `kind: "plugin"`, `id` (manifest ID), `available`, and `enabled`. When the
-catalog has the manifest, the node also carries `name`, `description`, and `version`.
+`kind: "folder"`, `id` (UUID), `name`, `isCollapsed`, and `children` containing only
+plugin nodes. Plugin nodes carry `kind: "plugin"`, `id` (manifest ID), `available`,
+and `enabled`. When the catalog has the manifest, the node also carries `name`,
+`description`, and `version`.
 `available` indicates catalog presence. `enabled` reflects saved plugin enablement.
 
 Folder edits return `section`, `folderID`, `name`, and `changed`. Delete also

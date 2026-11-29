@@ -139,7 +139,7 @@ struct NectoControlServerTests {
         }
     }
 
-    @Test("sidebar folder commands route typed UUIDs and reject malformed arguments")
+    @Test("sidebar folder commands route root creation and reject parent arguments")
     func sidebarFolderRoundTrip() async throws {
         let (server, url) = try makeServer()
         defer { server.stop() }
@@ -147,7 +147,7 @@ struct NectoControlServerTests {
         let id = "A90E4362-A108-4B7C-98C2-64E6D532CD37"
         let commands: [NectoJSONValue] = [
             ["section": "desktop", "action": "createFolder", "name": "Tools"],
-            ["section": "device", "action": "createFolder", "name": "Logs", "parentID": .string(id)],
+            ["section": "device", "action": "createFolder", "name": "Logs"],
             ["section": "desktop", "action": "renameFolder", "folderID": .string(id), "name": "Logs"],
             ["section": "device", "action": "deleteFolder", "folderID": .string(id)],
         ]
@@ -156,7 +156,8 @@ struct NectoControlServerTests {
             #expect(try await client.receive().value == input)
         }
         let malformed: [NectoJSONValue] = [
-            ["section": "device", "action": "createFolder", "name": "Logs", "parentID": 1],
+            ["section": "device", "action": "createFolder", "name": "Logs", "parentID": .string(id)],
+            ["section": "device", "action": "createFolder", "name": "Logs", "parentID": .null],
             ["section": "device", "action": "createFolder"],
             ["section": "desktop", "action": "renameFolder", "folderID": "Logs", "name": "Traces"],
             ["section": "desktop", "action": "deleteFolder"],
@@ -173,11 +174,14 @@ struct NectoControlServerTests {
         defer { server.stop() }
         let client = try await TestClient(url)
         let item = "folder:A90E4362-A108-4B7C-98C2-64E6D532CD37"
-        let valid: NectoJSONValue = [
-            "section": "device", "action": "move", "item": .string(item), "before": "plugin:offline",
+        let moves: [NectoJSONValue] = [
+            ["section": "device", "action": "move", "item": .string(item), "before": "plugin:offline"],
+            ["section": "device", "action": "move", "item": "plugin:offline", "parentID": "30375E6D-4F88-43F8-90B2-912EDF1864AC"],
         ]
-        try await client.session.send(NectoControlRequest(kind: .sidebar, input: valid))
-        #expect(try await client.receive().value == valid)
+        for input in moves {
+            try await client.session.send(NectoControlRequest(kind: .sidebar, input: input))
+            #expect(try await client.receive().value == input)
+        }
 
         let malformed: [NectoJSONValue] = [
             ["section": "device", "action": "move", "item": "offline"],

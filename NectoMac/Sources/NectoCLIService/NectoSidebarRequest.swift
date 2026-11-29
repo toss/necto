@@ -19,7 +19,7 @@ public struct NectoSidebarRequest: Sendable {
     }
 
     public enum FolderEdit: Sendable {
-        case create(name: String, parentID: UUID?)
+        case create(name: String)
         case rename(id: UUID, name: String)
         case delete(id: UUID)
     }
@@ -80,8 +80,10 @@ public struct NectoSidebarRequest: Sendable {
         case "list":
             action = .list
         case "createFolder":
-            let parentID = try input["parentID"].map { try Self.folderID($0, field: "parentID") }
-            action = .folder(.create(name: try Self.folderName(input), parentID: parentID))
+            guard input["parentID"] == nil else {
+                throw NectoBridgeError(code: .invalidInput, message: "Folders can only be created at the section root.")
+            }
+            action = .folder(.create(name: try Self.folderName(input)))
         case "renameFolder":
             action = .folder(.rename(id: try Self.folderID(input["folderID"], field: "folderID"),
                                      name: try Self.folderName(input)))
@@ -105,10 +107,9 @@ public struct NectoSidebarRequest: Sendable {
         switch action {
         case .list:
             fields["action"] = "list"
-        case .folder(.create(let name, let parentID)):
+        case .folder(.create(let name)):
             fields["action"] = "createFolder"
             fields["name"] = .string(name)
-            fields["parentID"] = parentID.map { .string($0.uuidString) }
         case .folder(.rename(let id, let name)):
             fields["action"] = "renameFolder"
             fields["folderID"] = .string(id.uuidString)

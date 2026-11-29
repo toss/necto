@@ -11,12 +11,12 @@ import Testing
 
 @Suite("CLI process interface", .timeLimit(.minutes(1)))
 struct NectoCLIBlackBoxTests {
-    @Test("sidebar list prints the full tree with stable IDs in human and JSON output", arguments: [false, true])
+    @Test("sidebar list prints the full layout with stable IDs in human and JSON output", arguments: [false, true])
     func sidebarList(json: Bool) async throws {
         let fixture = try CLIProcessFixture()
         defer { fixture.close() }
         let folderID = "A90E4362-A108-4B7C-98C2-64E6D532CD37"
-        let tree: NectoJSONValue = ["section": "device", "items": [
+        let layout: NectoJSONValue = ["section": "device", "items": [
             ["kind": "folder", "id": .string(folderID), "name": "Archive", "isCollapsed": true, "children": [
                 ["kind": "plugin", "id": "offline", "enabled": false, "available": false],
             ]],
@@ -24,14 +24,14 @@ struct NectoCLIBlackBoxTests {
         let server = fixture.respond { request, session in
             #expect(request.kind == .sidebar)
             #expect(request.input == ["section": "device", "action": "list"])
-            try await session.send(NectoControlResponse(id: request.id, kind: .result, value: tree))
+            try await session.send(NectoControlResponse(id: request.id, kind: .result, value: layout))
         }
         let result = try await fixture.run(["sidebar", "list", "--section", "device"] + (json ? ["--json"] : []))
         try await server.value
         #expect(result.status == 0)
         #expect(result.error.isEmpty)
         if json {
-            #expect(try result.json() == tree)
+            #expect(try result.json() == layout)
         } else {
             #expect(result.output.contains("Archive [folder:\(folderID)] (collapsed)\n"))
             #expect(result.output.contains("  offline [plugin:offline] (disabled) (unavailable)"))
@@ -43,14 +43,13 @@ struct NectoCLIBlackBoxTests {
         let fixture = try CLIProcessFixture()
         defer { fixture.close() }
         let id = "A90E4362-A108-4B7C-98C2-64E6D532CD37"
-        let parent = "30375E6D-4F88-43F8-90B2-912EDF1864AC"
         let selectors: [String]
         let input: NectoJSONValue
         var response: NectoJSONValue = ["section": "desktop", "folderID": .string(id), "name": "Tools(1)", "changed": true]
         switch action {
         case "create":
-            selectors = ["Tools", "--parent", parent.lowercased(), "--json"]
-            input = ["section": "desktop", "action": "createFolder", "name": "Tools", "parentID": .string(parent)]
+            selectors = ["Tools", "--json"]
+            input = ["section": "desktop", "action": "createFolder", "name": "Tools"]
         case "rename":
             selectors = [id.lowercased(), "Tools(1)"]
             input = ["section": "desktop", "action": "renameFolder", "folderID": .string(id), "name": "Tools(1)"]
@@ -82,15 +81,15 @@ struct NectoCLIBlackBoxTests {
         let fixture = try CLIProcessFixture()
         defer { fixture.close() }
         let parent = "30375E6D-4F88-43F8-90B2-912EDF1864AC"
-        let item = "folder:A90E4362-A108-4B7C-98C2-64E6D532CD37"
+        let item = json ? "plugin:moving" : "folder:A90E4362-A108-4B7C-98C2-64E6D532CD37"
         let anchor = "plugin:offline"
         let position = json ? "after" : "before"
         var fields: [String: NectoJSONValue] = ["section": "device", "action": "move", "item": .string(item), position: .string(anchor)]
         if json { fields["parentID"] = .string(parent) }
         let expected = NectoJSONValue.object(fields)
-        let value: NectoJSONValue = [
-            "section": "device", "item": .string(item), "name": "Tools", "changed": .bool(json), "parentID": .string(parent),
-        ]
+        let value: NectoJSONValue = json
+            ? ["section": "device", "item": .string(item), "changed": true, "parentID": .string(parent)]
+            : ["section": "device", "item": .string(item), "name": "Tools", "changed": false, "parentID": .null]
         let server = fixture.respond { request, session in
             #expect(request.kind == .sidebar)
             #expect(request.input == expected)
@@ -187,6 +186,7 @@ struct NectoCLIBlackBoxTests {
         ["sidebar", "list"],
         ["sidebar", "list", "--section", "all"],
         ["sidebar", "folder", "create", "Tools"],
+        ["sidebar", "folder", "create", "Tools", "--section", "device", "--parent", "30375E6D-4F88-43F8-90B2-912EDF1864AC"],
         ["sidebar", "folder", "delete", "Tools", "--section", "device"],
         ["sidebar", "move", "plugin:sample"],
         ["sidebar", "move", "sample", "--section", "desktop"],

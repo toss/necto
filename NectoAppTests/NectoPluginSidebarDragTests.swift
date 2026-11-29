@@ -65,6 +65,29 @@ struct NectoPluginSidebarDragTests {
         #expect(drag.takeNativeSource(in: context) == nil)
     }
 
+    @Test("Folder center and child edges accept plugins and reject folders")
+    func folderDropFeedback() throws {
+        let tools = NectoPluginSidebarSection.Folder(name: "Tools")
+        let archive = NectoPluginSidebarSection.Folder(name: "Archive", pluginIDs: ["child"])
+        let layout = try NectoPluginSidebarSection(items: [.folder(tools), .folder(archive)])
+        let context = NectoPluginSidebarDrag.Context(
+            target: nil,
+            device: .init(layout: layout, activePluginIDs: ["a", "child"]),
+            desktop: .init(layout: .init(), activePluginIDs: [])
+        )
+        let drag = NectoPluginSidebarDrag()
+        let center = NectoPluginSidebarSection.MoveDestination.into(parentID: archive.id)
+        let edge = NectoPluginSidebarSection.MoveDestination.beside(.plugin("child"), position: .after, parentID: archive.id)
+
+        _ = drag.provider(for: .init(kind: .device, id: .folder(tools.id), parentID: nil), in: context)
+        #expect(!drag.allowsDrop(to: center, in: .device, context: context))
+        #expect(!drag.allowsDrop(to: edge, in: .device, context: context))
+
+        _ = drag.provider(for: source, in: context)
+        #expect(drag.allowsDrop(to: center, in: .device, context: context))
+        #expect(drag.allowsDrop(to: edge, in: .device, context: context))
+    }
+
     @Test("A pending drop checks the current context before moving")
     func pendingDropRechecksCurrentContext() async throws {
         let context = makeContext()

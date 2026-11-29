@@ -21,7 +21,6 @@ struct NectoPluginSidebarRows: View {
 
     struct Actions {
         let expandFolder: (UUID, Bool) -> Void
-        let createFolder: (UUID) -> Void
         let renameFolder: (Section.Folder) -> Void
         let deleteFolder: (UUID) -> Void
         let setEnabled: (NectoInstalledPlugin, Bool) -> Void
@@ -35,12 +34,10 @@ struct NectoPluginSidebarRows: View {
 
     let kind: NectoPluginSidebarStore.Kind
     let siblingsByParent: [UUID?: [Section.Row]]
-    let visibleRows: [Section.Row]
     let plugins: [String: NectoInstalledPlugin]
     let scale: CGFloat
     let selectedPluginID: String?
     let actions: Actions
-    var parentID: UUID? = nil
 
     private struct IdentifiedRow: Identifiable {
         let row: Section.Row
@@ -55,60 +52,64 @@ struct NectoPluginSidebarRows: View {
     }
 
     var body: some View {
-        let siblings = siblingsByParent[parentID, default: []]
-        ForEach(siblings.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
+        let roots = siblingsByParent[nil, default: []]
+        ForEach(roots.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
             let row = entry.row
-            let provider = { actions.dragProvider(row) }
             switch row.item {
-            case .plugin(let id):
-                if let plugin = plugins[id] {
-                    pluginRow(plugin, isDimmed: row.isDimmed)
-                        .id(PluginAnchor(kind: kind, id: id))
-                        .overlay { dropRegions(for: row, in: siblings) }
-                        .tag(entry.id)
-                        .itemProvider(provider)
-                }
+            case .plugin:
+                pluginEntry(entry)
             case .folder(let folder):
                 DisclosureGroup(isExpanded: expansion(for: folder)) {
-                    NectoPluginSidebarRows(
-                        kind: kind,
-                        siblingsByParent: siblingsByParent,
-                        visibleRows: visibleRows,
-                        plugins: plugins,
-                        scale: scale,
-                        selectedPluginID: selectedPluginID,
-                        actions: actions,
-                        parentID: folder.id
-                    )
+                    folderPlugins(folder.id)
                 } label: {
-                    folderLabel(folder, row: row)
+                    folderLabel(folder)
                         .modifier(FolderHover(scale: scale, leadingExtension: Self.backgroundLeadingExtension))
-                        .overlay { dropRegions(for: row, in: siblings, center: .into(parentID: folder.id)) }
+                        .overlay { dropRegions(for: row, center: .into(parentID: folder.id)) }
                         .tag(entry.id)
                         .listRowSeparator(.hidden)
-                        .itemProvider(provider)
+                        .itemProvider { actions.dragProvider(row) }
                 }
                 .listRowSeparator(.hidden)
             }
         }
         .onMove { sources, destination in
-            guard let insertion = Section.insertion(from: sources, to: destination, in: siblings) else { return }
-            actions.reorder(insertion.source.id, insertion.anchor.id, insertion.position, parentID)
+            reorder(sources, to: destination, in: roots)
         }
     }
 
-    private func dropRegions(
-        for row: Section.Row, in siblings: [Section.Row], center: Section.MoveDestination? = nil
-    ) -> some View {
-        let lastDescendantID = center == nil ? nil : visibleRows.first { $0.id == row.id }?.lastVisibleDescendantID
-        let afterRow = lastDescendantID.flatMap { id in visibleRows.first { $0.id == id } } ?? row
-        return NectoPluginSidebarDropTarget(
+    private func folderPlugins(_ folderID: UUID) -> some View {
+        let children = siblingsByParent[folderID, default: []]
+        return ForEach(children.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
+            pluginEntry(entry)
+        }
+        .onMove { sources, destination in
+            reorder(sources, to: destination, in: children)
+        }
+    }
+
+    @ViewBuilder
+    private func pluginEntry(_ entry: IdentifiedRow) -> some View {
+        let row = entry.row
+        if case .plugin(let id) = row.item, let plugin = plugins[id] {
+            pluginRow(plugin, isDimmed: row.isDimmed)
+                .id(PluginAnchor(kind: kind, id: id))
+                .overlay { dropRegions(for: row) }
+                .tag(entry.id)
+                .itemProvider { actions.dragProvider(row) }
+        }
+    }
+
+    private func reorder(_ sources: IndexSet, to destination: Int, in siblings: [Section.Row]) {
+        guard let insertion = Section.insertion(from: sources, to: destination, in: siblings) else { return }
+        actions.reorder(insertion.source.id, insertion.anchor.id, insertion.position, insertion.source.parentID)
+    }
+
+    private func dropRegions(for row: Section.Row, center: Section.MoveDestination? = nil) -> some View {
+        NectoPluginSidebarDropTarget(
             kind: kind, rowID: row.id, parentID: row.parentID,
-            before: Section.dropDestination(beside: row.id, position: .before, in: siblings),
-            center: center,
-            after: Section.dropDestination(beside: row.id, position: .after, in: siblings),
-            afterRowID: afterRow.id,
-            afterLeadingExtension: CGFloat(afterRow.depth - row.depth) * NectoTheme.sidebarIndentation,
+            before: row.dropDestination(.before), center: center, after: row.dropDestination(.after),
+            afterRowID: row.lastVisibleChildID ?? row.id,
+            afterLeadingExtension: row.lastVisibleChildID == nil ? 0 : NectoTheme.sidebarIndentation,
             feedback: actions.dropFeedback, acceptsDrop: actions.acceptsDrop,
             allowsDrop: actions.allowsDrop, receive: actions.receiveDrop
         )
@@ -145,7 +146,7 @@ struct NectoPluginSidebarRows: View {
         .plainRow(isSelected: isSelected)
     }
 
-    private func folderLabel(_ folder: Section.Folder, row: Section.Row) -> some View {
+    private func folderLabel(_ folder: Section.Folder) -> some View {
         let label = HStack(spacing: Self.iconSpacing) {
             Image(systemName: "folder")
                 .frame(width: SidebarItem.iconWidth)
@@ -158,9 +159,6 @@ struct NectoPluginSidebarRows: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("sidebar.plugin.folder.\(kind.rawValue).\(folder.id.uuidString)")
             .contextMenu {
-                if row.depth < Section.maximumFolderDepth {
-                    Button(NectoL10n.text("New Folder")) { actions.createFolder(folder.id) }
-                }
                 Button(NectoL10n.text("Rename Folder")) { actions.renameFolder(folder) }
                 Button(NectoL10n.text("Delete Folder"), role: .destructive) { actions.deleteFolder(folder.id) }
             }

@@ -42,7 +42,7 @@ struct NectoPluginSidebarStore {
     }
 
     func save(_ section: NectoPluginSidebarSection, for kind: Kind) throws {
-        // Read first so a corrupt or unsupported saved value stays available for recovery.
+        // Read first so an unreadable saved value is not overwritten.
         _ = try savedSection(for: kind)
         try write(section, for: kind)
     }

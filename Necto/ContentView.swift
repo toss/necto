@@ -317,9 +317,6 @@ struct ContentView: View {
         context: NectoPluginSidebarDrag.Context
     ) -> some View {
         let section = context[kind]
-        let visibleRows = section.layout.visibleRows(
-            activePluginIDs: section.activePluginIDs, disabledPluginIDs: section.disabledPluginIDs
-        )
         func allowsDrop(to destination: NectoPluginSidebarSection.MoveDestination) -> Bool {
             context == sidebarDragContext && sidebarDrag.allowsDrop(to: destination, in: kind, context: context)
         }
@@ -328,13 +325,11 @@ struct ContentView: View {
             siblingsByParent: section.layout.visibleSiblings(
                 activePluginIDs: section.activePluginIDs, disabledPluginIDs: section.disabledPluginIDs
             ),
-            visibleRows: visibleRows,
             plugins: Dictionary((active + disabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             scale: scale,
             selectedPluginID: window.isShowingSettings ? nil : window.selectedPluginID,
             actions: .init(
                 expandFolder: { setFolderExpanded($1, folderID: $0, in: kind) },
-                createFolder: { createFolder(in: kind, parentID: $0) },
                 renameFolder: { folderToRename = FolderRename(kind: kind, folder: $0) },
                 deleteFolder: { id in editSidebar(kind) { try $0.deleteFolder(id) } },
                 setEnabled: { plugin, enabled in
@@ -399,9 +394,9 @@ struct ContentView: View {
         searchScrollRequest = SearchScrollRequest(anchor: .init(kind: kind, id: id), target: target)
     }
 
-    private func createFolder(in kind: NectoPluginSidebarStore.Kind, parentID: UUID? = nil) {
+    private func createFolder(in kind: NectoPluginSidebarStore.Kind) {
         let id = editSidebar(kind) {
-            try $0.createFolder(defaultName: NectoL10n.text("New Folder"), in: parentID)
+            try $0.createFolder(defaultName: NectoL10n.text("New Folder"))
         }
         if let id { createdFolderAnchor = .folder(kind, id) }
     }

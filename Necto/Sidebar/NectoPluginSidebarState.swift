@@ -45,30 +45,33 @@ final class NectoPluginSidebarState {
         let manifests = Self.catalogManifests(catalog)
         let unplaced = Self.unplacedRootPluginIDs(in: section, kind: kind, manifests: manifests, disabledIDs: disabledIDs)
 
-        func describe(_ item: NectoPluginSidebarSection.Item) -> NectoJSONValue {
-            switch item {
-            case .folder(let folder):
-                return [
-                    "kind": "folder", "id": .string(folder.id.uuidString), "name": .string(folder.name),
-                    "isCollapsed": .bool(folder.isCollapsed), "children": .array(folder.children.map(describe)),
-                ]
-            case .plugin(let id):
-                let manifest = manifests[id]
-                var entry: [String: NectoJSONValue] = [
-                    "kind": "plugin", "id": .string(id), "available": .bool(manifest != nil),
-                    "enabled": .bool(!disabledIDs.contains(id)),
-                ]
-                if let manifest {
-                    entry["name"] = .string(manifest.name)
-                    entry["description"] = .string(manifest.description)
-                    entry["version"] = .string(manifest.version)
-                }
-                return .object(entry)
+        func describePlugin(_ id: String) -> NectoJSONValue {
+            let manifest = manifests[id]
+            var entry: [String: NectoJSONValue] = [
+                "kind": "plugin", "id": .string(id), "available": .bool(manifest != nil),
+                "enabled": .bool(!disabledIDs.contains(id)),
+            ]
+            if let manifest {
+                entry["name"] = .string(manifest.name)
+                entry["description"] = .string(manifest.description)
+                entry["version"] = .string(manifest.version)
             }
+            return .object(entry)
         }
 
         let items = section.items + unplaced.map(NectoPluginSidebarSection.Item.plugin)
-        return ["section": .string(kind.rawValue), "items": .array(items.map(describe))]
+        let nodes: [NectoJSONValue] = items.map { item in
+            switch item {
+            case .plugin(let id):
+                return describePlugin(id)
+            case .folder(let folder):
+                return [
+                    "kind": "folder", "id": .string(folder.id.uuidString), "name": .string(folder.name),
+                    "isCollapsed": .bool(folder.isCollapsed), "children": .array(folder.pluginIDs.map(describePlugin)),
+                ]
+            }
+        }
+        return ["section": .string(kind.rawValue), "items": .array(nodes)]
     }
 
     private static func catalogManifests(_ catalog: [NectoInstalledPlugin]) -> [String: NectoPluginManifest] {
@@ -109,8 +112,8 @@ final class NectoPluginSidebarState {
             let original = section
             let id: UUID
             switch command {
-            case .create(let name, let parentID):
-                id = try section.createFolder(defaultName: name, in: parentID, revealParent: false)
+            case .create(let name):
+                id = try section.createFolder(defaultName: name)
             case .rename(let folderID, let name):
                 id = folderID
                 try section.renameFolder(id, to: name)
@@ -174,11 +177,6 @@ final class NectoPluginSidebarState {
             let changed = try section.move(
                 source.id, from: source.parentID, to: destination, unplacedRootPluginIDs: unplaced, revealParent: false
             )
-            // The source and destination were found above. Detaching the source can
-            // only hide the destination if it was the source folder or part of its subtree.
-            if !changed, source.parentID != destination.parentID {
-                throw NectoBridgeError(code: .invalidInput, message: "A folder cannot move into itself or its descendants.")
-            }
             let name: String? = if case .folder(let id) = source.id { section.folder(withID: id)?.name } else { nil }
             return (changed, destination.parentID, name)
         }
@@ -288,7 +286,8 @@ extension NectoPluginSidebarSection {
         activePluginIDs: [String],
         disabledPluginIDs: [String]
     ) -> Self? {
-        guard source.kind == kind, source.parentID != destination.parentID else { return nil }
+        guard source.kind == kind, source.parentID != destination.parentID,
+              case .plugin = source.id else { return nil }
         let rows = visibleRows(activePluginIDs: activePluginIDs, disabledPluginIDs: disabledPluginIDs)
         guard rows.contains(where: { $0.id == source.id && $0.parentID == source.parentID }) else { return nil }
         switch destination {
@@ -309,55 +308,34 @@ extension NectoPluginSidebarSection {
 
     struct Row: Identifiable {
         let item: Item
-        let depth: Int
         let parentID: UUID?
         var isDimmed = false
-        var lastVisibleDescendantID: Item.ID?
+        var lastVisibleChildID: Item.ID?
 
         var id: Item.ID { item.id }
+
+        func dropDestination(_ position: InsertionPosition) -> MoveDestination {
+            .beside(id, position: position, parentID: parentID)
+        }
     }
 
-    /// Each disclosure group gives its ForEach the immediate children in their displayed order.
+    /// Each ForEach reports native moves in the displayed order of its own siblings.
     func visibleSiblings(activePluginIDs: [String], disabledPluginIDs: [String]) -> [UUID?: [Row]] {
-        let rows = visibleRows(activePluginIDs: activePluginIDs, disabledPluginIDs: disabledPluginIDs)
-        return Dictionary(grouping: rows.map { row in
-            var sibling = row
-            // The descendants are elements of a different ForEach, not part of this insertion offset.
-            sibling.lastVisibleDescendantID = nil
-            return sibling
-        }, by: \.parentID)
+        Dictionary(grouping: visibleRows(activePluginIDs: activePluginIDs, disabledPluginIDs: disabledPluginIDs), by: \.parentID)
     }
 
     static func insertion(
         from sources: IndexSet,
         to destination: Int,
-        in rows: [Row]
+        in siblings: [Row]
     ) -> (source: Row, anchor: Row, position: InsertionPosition)? {
-        guard sources.count == 1, let index = sources.first, rows.indices.contains(index),
-              (0...rows.count).contains(destination) else { return nil }
-        let source = rows[index]
-
+        guard sources.count == 1, let index = sources.first, siblings.indices.contains(index),
+              (0...siblings.count).contains(destination) else { return nil }
+        let source = siblings[index]
         let position: InsertionPosition = destination > index ? .after : .before
-        let anchor: Row?
-        if position == .before {
-            anchor = rows[destination]
-        } else {
-            // An expanded folder's after-boundary follows its last visible descendant.
-            let precedingID = rows[destination - 1].id
-            anchor = rows.first {
-                $0.parentID == source.parentID && ($0.lastVisibleDescendantID ?? $0.id) == precedingID
-            }
-        }
-        guard let anchor, anchor.parentID == source.parentID, anchor.id != source.id else { return nil }
+        let anchor = siblings[position == .before ? destination : destination - 1]
+        guard anchor.parentID == source.parentID, anchor.id != source.id else { return nil }
         return (source, anchor, position)
-    }
-
-    /// A row edge belongs to that row's sibling list, even at the end of an expanded subtree.
-    static func dropDestination(
-        beside id: Item.ID, position: InsertionPosition, in siblings: [Row]
-    ) -> MoveDestination? {
-        guard let row = siblings.first(where: { $0.id == id }) else { return nil }
-        return .beside(id, position: position, parentID: row.parentID)
     }
 
     func visibleRows(activePluginIDs: [String], disabledPluginIDs: [String]) -> [Row] {
@@ -365,30 +343,27 @@ extension NectoPluginSidebarSection {
         let available = Set(availableIDs)
         let disabled = Set(disabledPluginIDs)
 
-        func visit(_ items: [Item], parentID: UUID?, depth: Int) -> [Row] {
-            var rows: [Row] = []
-            for item in items {
-                switch item {
-                case .plugin(let id):
-                    if available.contains(id) {
-                        rows.append(Row(item: item, depth: depth, parentID: parentID, isDimmed: disabled.contains(id)))
-                    }
-                case .folder(let folder):
-                    let children = folder.isCollapsed ? [] : visit(folder.children, parentID: folder.id, depth: depth + 1)
-                    rows.append(Row(
-                        item: item, depth: depth, parentID: parentID, lastVisibleDescendantID: children.last?.id
-                    ))
-                    rows.append(contentsOf: children)
-                }
-            }
-            return rows
+        func pluginRow(_ id: String, parentID: UUID? = nil) -> Row? {
+            guard available.contains(id) else { return nil }
+            return Row(item: .plugin(id), parentID: parentID, isDimmed: disabled.contains(id))
         }
 
-        var rows = visit(items, parentID: nil, depth: 1)
+        var rows: [Row] = []
+        for item in items {
+            switch item {
+            case .plugin(let id):
+                if let row = pluginRow(id) { rows.append(row) }
+            case .folder(let folder):
+                let children = folder.isCollapsed ? [] : folder.pluginIDs.compactMap { pluginRow($0, parentID: folder.id) }
+                rows.append(Row(item: item, parentID: nil, lastVisibleChildID: children.last?.id))
+                rows.append(contentsOf: children)
+            }
+        }
+
         // Plugins in a collapsed folder still have a saved placement.
         var placed = Set(pluginIDs)
         for id in availableIDs where placed.insert(id).inserted {
-            rows.append(Row(item: .plugin(id), depth: 1, parentID: nil, isDimmed: disabled.contains(id)))
+            rows.append(Row(item: .plugin(id), parentID: nil, isDimmed: disabled.contains(id)))
         }
         return rows
     }

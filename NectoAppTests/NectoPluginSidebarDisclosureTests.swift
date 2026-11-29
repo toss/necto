@@ -10,28 +10,28 @@ struct NectoPluginSidebarDisclosureTests {
 
     @Test("Disclosure groups keep visible children and disabled rows under their saved parents")
     func visibleSiblings() throws {
-        let closed = Section.Folder(name: "Closed", children: [.plugin("closed")], isCollapsed: true)
-        let unavailable = Section.Folder(name: "Unavailable", children: [.plugin("missing")])
-        let tools = Section.Folder(name: "Tools", children: [
-            .folder(unavailable), .plugin("hidden"), .plugin("off"), .plugin("visible"),
+        let closed = Section.Folder(name: "Closed", pluginIDs: ["closed"], isCollapsed: true)
+        let unavailable = Section.Folder(name: "Unavailable", pluginIDs: ["missing"])
+        let tools = Section.Folder(name: "Tools", pluginIDs: [
+            "hidden", "off", "visible",
         ])
-        let section = try Section(items: [.folder(closed), .folder(tools), .plugin("root-off")])
+        let section = try Section(items: [.folder(closed), .folder(unavailable), .folder(tools), .plugin("root-off")])
         let siblings = section.visibleSiblings(
             activePluginIDs: ["closed", "visible"], disabledPluginIDs: ["off", "root-off"]
         )
 
-        #expect(siblings[nil]?.map(\.id) == [.folder(closed.id), .folder(tools.id), .plugin("root-off")])
+        #expect(siblings[nil]?.map(\.id) == [.folder(closed.id), .folder(unavailable.id), .folder(tools.id), .plugin("root-off")])
         #expect(siblings[nil]?.last?.isDimmed == true)
         #expect(siblings[closed.id] == nil)
         let children = try #require(siblings[tools.id])
-        #expect(children.map(\.id) == [.folder(unavailable.id), .plugin("off"), .plugin("visible")])
+        #expect(children.map(\.id) == [.plugin("off"), .plugin("visible")])
         #expect(children.filter(\.isDimmed).map(\.id) == [.plugin("off")])
         #expect(section.folder(withID: unavailable.id) == unavailable)
     }
 
     @Test("A root reorder after an expanded folder anchors to the folder rather than its last child")
     func insertAfterExpandedSibling() throws {
-        let folder = Section.Folder(name: "Tools", children: [.plugin("child")])
+        let folder = Section.Folder(name: "Tools", pluginIDs: ["child"])
         var section = try Section(items: [.plugin("move"), .folder(folder), .plugin("hidden"), .plugin("end")])
         let siblings = try #require(section.visibleSiblings(
             activePluginIDs: ["move", "child", "end"], disabledPluginIDs: []
@@ -48,9 +48,9 @@ struct NectoPluginSidebarDisclosureTests {
         #expect(section.items == [.folder(folder), .plugin("move"), .plugin("hidden"), .plugin("end")])
     }
 
-    @Test("A nested reorder uses its sibling indices and preserves hidden child order")
-    func insertAmongNestedSiblings() throws {
-        let folder = Section.Folder(name: "Tools", children: [.plugin("a"), .plugin("hidden"), .plugin("b")])
+    @Test("A folder reorder uses its plugin indices and preserves hidden child order")
+    func insertAmongFolderPlugins() throws {
+        let folder = Section.Folder(name: "Tools", pluginIDs: ["a", "hidden", "b"])
         var section = try Section(items: [.plugin("other"), .folder(folder)])
         let siblings = try #require(section.visibleSiblings(
             activePluginIDs: ["other", "a", "b"], disabledPluginIDs: []

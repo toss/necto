@@ -21,6 +21,32 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
             case .folder(let folder): .folder(folder.id)
             }
         }
+
+        private enum CodingKeys: String, CodingKey {
+            case pluginID
+            case folder
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.pluginID), !container.contains(.folder) {
+                self = .plugin(try container.decode(String.self, forKey: .pluginID))
+            } else if container.contains(.folder), !container.contains(.pluginID) {
+                self = .folder(try container.decode(Folder.self, forKey: .folder))
+            } else {
+                throw DecodingError.dataCorrupted(.init(
+                    codingPath: decoder.codingPath, debugDescription: "A sidebar item must have one plugin ID or folder."
+                ))
+            }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .plugin(let id): try container.encode(id, forKey: .pluginID)
+            case .folder(let folder): try container.encode(folder, forKey: .folder)
+            }
+        }
     }
 
     enum InsertionPosition: Sendable {
@@ -37,34 +63,29 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
             case .into(let parentID), .beside(_, _, let parentID): parentID
             }
         }
+
+        func insertionIndex(in ids: [Item.ID]) -> Int? {
+            switch self {
+            case .into(let parentID):
+                return parentID == nil ? ids.endIndex : ids.startIndex
+            case .beside(let anchor, let position, _):
+                guard let index = ids.firstIndex(of: anchor) else { return nil }
+                return position == .before ? index : index + 1
+            }
+        }
     }
 
     struct Folder: Codable, Equatable, Sendable {
         let id: UUID
         var name: String
-        var children: [Item]
+        var pluginIDs: [String]
         var isCollapsed: Bool
 
-        init(id: UUID = UUID(), name: String, children: [Item] = [], isCollapsed: Bool = false) {
+        init(id: UUID = UUID(), name: String, pluginIDs: [String] = [], isCollapsed: Bool = false) {
             self.id = id
             self.name = name
-            self.children = children
+            self.pluginIDs = pluginIDs
             self.isCollapsed = isCollapsed
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case id
-            case name
-            case children
-            case isCollapsed
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decode(UUID.self, forKey: .id)
-            name = try container.decode(String.self, forKey: .name)
-            children = try container.decode([Item].self, forKey: .children)
-            isCollapsed = try container.decodeIfPresent(Bool.self, forKey: .isCollapsed) ?? false
         }
     }
 
@@ -73,24 +94,22 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         case duplicateFolderName
         case duplicateFolderID
         case duplicatePluginID
-        case folderDepthExceeded
+        case folderMustStayAtRoot
         case parentFolderNotFound
         case folderNotFound
 
         var description: String {
             switch self {
             case .emptyFolderName: "A folder name cannot be empty."
-            case .duplicateFolderName: "A sibling folder already has that name."
+            case .duplicateFolderName: "A folder already has that name in this section."
             case .duplicateFolderID: "A folder ID appears more than once in this section."
             case .duplicatePluginID: "A plugin ID appears more than once in this section."
-            case .folderDepthExceeded: "A sidebar folder can be at most \(NectoPluginSidebarSection.maximumFolderDepth) levels deep."
+            case .folderMustStayAtRoot: "Folders can only be placed at the section root."
             case .parentFolderNotFound: "The parent folder does not exist in this section."
             case .folderNotFound: "The folder does not exist in this section."
             }
         }
     }
-
-    static let maximumFolderDepth = 3
 
     private(set) var items: [Item]
 
@@ -99,9 +118,25 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
     }
 
     init(items: [Item]) throws {
-        var pluginIDs = Set<String>()
         var folderIDs = Set<UUID>()
-        self.items = try Self.validatedItems(items, depth: 1, pluginIDs: &pluginIDs, folderIDs: &folderIDs)
+        var folderNames = Set<String>()
+        var pluginIDs = Set<String>()
+        self.items = try items.map { item in
+            switch item {
+            case .plugin(let id):
+                guard pluginIDs.insert(id).inserted else { throw ValidationError.duplicatePluginID }
+                return item
+            case .folder(var folder):
+                guard folderIDs.insert(folder.id).inserted else { throw ValidationError.duplicateFolderID }
+                folder.name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !folder.name.isEmpty else { throw ValidationError.emptyFolderName }
+                guard folderNames.insert(folder.name).inserted else { throw ValidationError.duplicateFolderName }
+                for id in folder.pluginIDs {
+                    guard pluginIDs.insert(id).inserted else { throw ValidationError.duplicatePluginID }
+                }
+                return .folder(folder)
+            }
+        }
     }
 
     var hasFolders: Bool {
@@ -111,24 +146,40 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         }
     }
 
-    var pluginIDs: [String] { Self.pluginIDs(in: items) }
+    var pluginIDs: [String] {
+        items.flatMap { item in
+            switch item {
+            case .plugin(let id): [id]
+            case .folder(let folder): folder.pluginIDs
+            }
+        }
+    }
 
     func folder(withID id: UUID) -> Folder? {
-        guard case .folder(let folder)? = location(of: .folder(id))?.item else { return nil }
-        return folder
+        folderPlacement(id)?.folder
     }
 
     func location(of id: Item.ID) -> (item: Item, parentID: UUID?)? {
-        func find(in items: [Item], parentID: UUID?) -> (Item, UUID?)? {
-            for item in items {
-                if item.id == id { return (item, parentID) }
-                if case .folder(let folder) = item, let found = find(in: folder.children, parentID: folder.id) {
-                    return found
-                }
-            }
-            return nil
+        if let item = items.first(where: { $0.id == id }) { return (item, nil) }
+        if case .plugin(let pluginID) = id, let parent = parentFolder(containing: pluginID) {
+            return (.plugin(pluginID), parent.id)
         }
-        return find(in: items, parentID: nil)
+        return nil
+    }
+
+    private func folderPlacement(_ id: UUID) -> (index: Int, folder: Folder)? {
+        guard let index = items.firstIndex(where: { $0.id == .folder(id) }),
+              case .folder(let folder) = items[index] else { return nil }
+        return (index, folder)
+    }
+
+    private func parentFolder(containing pluginID: String) -> Folder? {
+        for item in items {
+            if case .folder(let folder) = item, folder.pluginIDs.contains(pluginID) {
+                return folder
+            }
+        }
+        return nil
     }
 
     func isVisible(hasAvailablePlugins: Bool) -> Bool {
@@ -136,81 +187,75 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
     }
 
     @discardableResult
-    mutating func createFolder(named name: String, in parentID: UUID? = nil) throws -> UUID {
-        try appendFolder(to: parentID) { _ in name }
+    mutating func createFolder(named name: String) throws -> UUID {
+        let folder = Folder(name: name)
+        self = try Self(items: items + [.folder(folder)])
+        return folder.id
     }
 
     @discardableResult
-    mutating func createFolder(defaultName: String, in parentID: UUID? = nil, revealParent: Bool = true) throws -> UUID {
-        try appendFolder(to: parentID, revealParent: revealParent) { siblings in
-            var names = Self.folderNames(in: siblings)
-            let baseName = defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
-            return Self.reserveFolderName(baseName, in: &names)
+    mutating func createFolder(defaultName: String) throws -> UUID {
+        let names = Set(items.compactMap { item -> String? in
+            guard case .folder(let folder) = item else { return nil }
+            return folder.name
+        })
+        let baseName = defaultName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = baseName
+        var suffix = 1
+        while names.contains(name) {
+            name = "\(baseName)(\(suffix))"
+            suffix += 1
         }
+        return try createFolder(named: name)
     }
 
     mutating func renameFolder(_ id: UUID, to name: String) throws {
-        try updateFolder(id) { folder, _ in
-            var folder = folder
-            folder.name = name
-            return [.folder(folder)]
-        }
+        guard let (index, original) = folderPlacement(id) else { throw ValidationError.folderNotFound }
+        var folder = original
+        folder.name = name
+        var updatedItems = items
+        updatedItems[index] = .folder(folder)
+        self = try Self(items: updatedItems)
     }
 
     mutating func deleteFolder(_ id: UUID) throws {
-        try updateFolder(id) { folder, siblings in
-            let siblingNames = Self.folderNames(in: siblings, excluding: id)
-            // Reserve promoted folders' original names before assigning suffixes.
-            var reservedNames = siblingNames.union(Self.folderNames(in: folder.children))
-            return folder.children.map { item in
-                guard case .folder(var child) = item, siblingNames.contains(child.name) else { return item }
-                child.name = Self.reserveFolderName(child.name, in: &reservedNames)
-                return .folder(child)
-            }
-        }
+        guard let (index, folder) = folderPlacement(id) else { throw ValidationError.folderNotFound }
+        items.replaceSubrange(index...index, with: folder.pluginIDs.map(Item.plugin))
     }
 
     mutating func toggleFolder(_ id: UUID) throws {
-        try updateFolder(id) { folder, _ in
-            var folder = folder
-            folder.isCollapsed.toggle()
-            return [.folder(folder)]
-        }
+        guard let (index, original) = folderPlacement(id) else { throw ValidationError.folderNotFound }
+        var folder = original
+        folder.isCollapsed.toggle()
+        items[index] = .folder(folder)
     }
 
     func revealingPlugin(_ id: String) -> Self? {
+        guard let folder = parentFolder(containing: id), folder.isCollapsed else { return nil }
         var revealed = self
-        _ = Self.editPlugin(id, in: &revealed.items, includingCurrentParent: true, expandingAncestors: true) { _, _ in }
-        return revealed == self ? nil : revealed
+        try? revealed.toggleFolder(folder.id)
+        return revealed
     }
 
     mutating func movePluginToRoot(_ id: String) throws -> Bool {
-        var updatedItems = items
-        guard Self.editPlugin(id, in: &updatedItems, includingCurrentParent: false, { siblings, index in
-            siblings.remove(at: index)
-        }) else { return false }
-        updatedItems.append(.plugin(id))
-        self = try Self(items: updatedItems)
-        return true
+        guard let folder = parentFolder(containing: id) else { return false }
+        return try move(.plugin(id), from: folder.id, to: .into(parentID: nil))
     }
 
     mutating func movePluginToEnd(_ id: String, unplacedRootPluginIDs: [String]) throws -> Bool {
-        var updatedItems = items
-        var placed = Set(pluginIDs)
-        if !placed.contains(id) || items.contains(.plugin(id)) {
-            // Preserve the visible fallback order before moving a root plugin past it.
-            for unplaced in unplacedRootPluginIDs where placed.insert(unplaced).inserted {
-                updatedItems.append(.plugin(unplaced))
-            }
+        if let parent = parentFolder(containing: id) {
+            return try move(.plugin(id), from: parent.id, to: .beside(
+                .plugin(parent.pluginIDs.last ?? id), position: .after, parentID: parent.id
+            ))
         }
-        if !Self.editPlugin(id, in: &updatedItems, includingCurrentParent: true, { siblings, index in
-            let plugin = siblings.remove(at: index)
-            siblings.append(plugin)
-        }) {
-            updatedItems.append(.plugin(id))
-        }
-        guard updatedItems != items else { return false }
-        self = try Self(items: updatedItems)
+
+        // Preserve the visible fallback order before moving a root plugin past it.
+        var updated = self
+        updated.appendUnplacedRootPlugins(unplacedRootPluginIDs)
+        updated.items.removeAll { $0.id == .plugin(id) }
+        updated.items.append(.plugin(id))
+        guard updated != self else { return false }
+        self = updated
         return true
     }
 
@@ -221,25 +266,10 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         in parentID: UUID?,
         unplacedRootPluginIDs: [String] = []
     ) throws -> Bool {
-        guard source != anchor else { return false }
-        var updatedItems = items
-        if let parentID {
-            var didReorder = false
-            let found = Self.replaceFolderInTree(parentID, in: &updatedItems, expandingAncestors: false) { folder, _ in
-                var folder = folder
-                didReorder = Self.insert(source, relativeTo: anchor, position: position, in: &folder.children)
-                return [.folder(folder)]
-            }
-            guard found && didReorder else { return false }
-        } else {
-            var placed = Set(pluginIDs)
-            for id in unplacedRootPluginIDs where placed.insert(id).inserted {
-                updatedItems.append(.plugin(id))
-            }
-            guard Self.insert(source, relativeTo: anchor, position: position, in: &updatedItems) else { return false }
-        }
-        self = try Self(items: updatedItems)
-        return true
+        try move(
+            source, from: parentID, to: .beside(anchor, position: position, parentID: parentID),
+            unplacedRootPluginIDs: unplacedRootPluginIDs
+        )
     }
 
     mutating func move(
@@ -249,218 +279,56 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         unplacedRootPluginIDs: [String] = [],
         revealParent: Bool = true
     ) throws -> Bool {
+        if case .folder = source, destination.parentID != nil { throw ValidationError.folderMustStayAtRoot }
         if case .beside(let anchor, _, _) = destination, source == anchor { return false }
-        var updatedItems = items
+
+        var updated = self
         if destination.parentID == nil {
-            var placed = Set(pluginIDs)
-            for id in unplacedRootPluginIDs where placed.insert(id).inserted {
-                updatedItems.append(.plugin(id))
-            }
-        } else if sourceParentID == nil, case .plugin(let id) = source,
-                  unplacedRootPluginIDs.contains(id), !pluginIDs.contains(id) {
-            updatedItems.append(.plugin(id))
+            updated.appendUnplacedRootPlugins(unplacedRootPluginIDs)
+        } else if sourceParentID == nil, case .plugin(let id) = source, unplacedRootPluginIDs.contains(id) {
+            updated.appendUnplacedRootPlugins([id])
         }
-        // Root positions include catalog plugins even if those placements have never been saved.
-        let priorItems = updatedItems
+        // Do not save implicit root positions when a move leaves the order unchanged.
+        let original = updated
 
-        var moved: Item?
-        Self.editChildren(of: sourceParentID, in: &updatedItems) { siblings in
-            guard let index = siblings.firstIndex(where: { $0.id == source }) else { return false }
-            moved = siblings.remove(at: index)
-            return true
-        }
-        guard let moved else { return false }
-
-        let openParent: Bool
-        switch destination {
-        case .into: openParent = revealParent
-        case .beside: openParent = false
-        }
-        // Searching after detaching also excludes the source folder and its descendants as destinations.
-        let inserted = Self.editChildren(of: destination.parentID, in: &updatedItems, openParent: openParent) { siblings in
-            let index: Int
-            switch destination {
-            case .into(let parentID):
-                index = parentID == nil ? siblings.endIndex : siblings.startIndex
-            case .beside(let anchor, let position, _):
-                guard let anchorIndex = siblings.firstIndex(where: { $0.id == anchor }) else { return false }
-                index = position == .before ? anchorIndex : anchorIndex + 1
-            }
-            if case .folder(var folder) = moved {
-                var names = Self.folderNames(in: siblings)
-                folder.name = Self.reserveFolderName(folder.name, in: &names)
-                siblings.insert(.folder(folder), at: index)
-            } else {
-                siblings.insert(moved, at: index)
-            }
-            return true
-        }
-        guard inserted, updatedItems != priorItems else { return false }
-
-        self = try Self(items: updatedItems)
-        return true
-    }
-
-    @discardableResult
-    private static func editChildren(
-        of parentID: UUID?,
-        in items: inout [Item],
-        openParent: Bool = false,
-        _ change: (inout [Item]) -> Bool
-    ) -> Bool {
-        guard let parentID else { return change(&items) }
-        var changed = false
-        _ = Self.replaceFolderInTree(parentID, in: &items, expandingAncestors: false) { folder, _ in
-            var folder = folder
-            changed = change(&folder.children)
-            if changed && openParent { folder.isCollapsed = false }
-            return [.folder(folder)]
-        }
-        return changed
-    }
-
-    private mutating func appendFolder(
-        to parentID: UUID?, revealParent: Bool = true, name: ([Item]) -> String
-    ) throws -> UUID {
-        let id = UUID()
-        if let parentID {
-            try updateFolder(parentID, expandingAncestors: revealParent, missingError: .parentFolderNotFound) { parent, _ in
-                var parent = parent
-                let folder = Folder(id: id, name: name(parent.children))
-                parent.children.append(.folder(folder))
-                if revealParent { parent.isCollapsed = false }
-                return [.folder(parent)]
-            }
+        let moved: Item
+        if let sourceParentID {
+            guard case .plugin(let id) = source,
+                  let (folderIndex, originalFolder) = updated.folderPlacement(sourceParentID),
+                  let pluginIndex = originalFolder.pluginIDs.firstIndex(of: id) else { return false }
+            var folder = originalFolder
+            folder.pluginIDs.remove(at: pluginIndex)
+            updated.items[folderIndex] = .folder(folder)
+            moved = .plugin(id)
         } else {
-            let folder = Folder(id: id, name: name(items))
-            self = try Self(items: items + [.folder(folder)])
+            guard let index = updated.items.firstIndex(where: { $0.id == source }) else { return false }
+            moved = updated.items.remove(at: index)
         }
-        return id
-    }
 
-    private mutating func updateFolder(
-        _ id: UUID,
-        expandingAncestors: Bool = false,
-        missingError: ValidationError = .folderNotFound,
-        with replacement: (Folder, [Item]) -> [Item]
-    ) throws {
-        var updatedItems = items
-        guard Self.replaceFolderInTree(id, in: &updatedItems, expandingAncestors: expandingAncestors, with: replacement) else {
-            throw missingError
+        if let parentID = destination.parentID {
+            guard case .plugin(let id) = moved,
+                  let (folderIndex, originalFolder) = updated.folderPlacement(parentID),
+                  let index = destination.insertionIndex(in: originalFolder.pluginIDs.map(Item.ID.plugin))
+            else { return false }
+            var folder = originalFolder
+            folder.pluginIDs.insert(id, at: index)
+            if case .into = destination, revealParent { folder.isCollapsed = false }
+            updated.items[folderIndex] = .folder(folder)
+        } else {
+            guard let index = destination.insertionIndex(in: updated.items.map(\.id)) else { return false }
+            updated.items.insert(moved, at: index)
         }
-        self = try Self(items: updatedItems)
-    }
 
-    private static func replaceFolderInTree(
-        _ id: UUID,
-        in items: inout [Item],
-        expandingAncestors: Bool,
-        with replacement: (Folder, [Item]) -> [Item]
-    ) -> Bool {
-        for index in items.indices {
-            guard case .folder(var folder) = items[index] else { continue }
-            if folder.id == id {
-                let replacements = replacement(folder, items)
-                items.replaceSubrange(index...index, with: replacements)
-                return true
-            }
-            if replaceFolderInTree(id, in: &folder.children, expandingAncestors: expandingAncestors, with: replacement) {
-                if expandingAncestors { folder.isCollapsed = false }
-                items[index] = .folder(folder)
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func editPlugin(
-        _ id: String, in items: inout [Item], includingCurrentParent: Bool,
-        expandingAncestors: Bool = false, _ edit: (inout [Item], Int) -> Void
-    ) -> Bool {
-        for index in items.indices {
-            switch items[index] {
-            case .plugin(let pluginID) where includingCurrentParent && pluginID == id:
-                edit(&items, index)
-                return true
-            case .folder(var folder):
-                if editPlugin(id, in: &folder.children, includingCurrentParent: true, expandingAncestors: expandingAncestors, edit) {
-                    if expandingAncestors { folder.isCollapsed = false }
-                    items[index] = .folder(folder)
-                    return true
-                }
-            default:
-                continue
-            }
-        }
-        return false
-    }
-
-    private static func insert(
-        _ source: Item.ID,
-        relativeTo anchor: Item.ID,
-        position: InsertionPosition,
-        in items: inout [Item]
-    ) -> Bool {
-        guard let sourceIndex = items.firstIndex(where: { $0.id == source }),
-              let anchorIndex = items.firstIndex(where: { $0.id == anchor }) else { return false }
-        let anchorAfterRemoval = sourceIndex < anchorIndex ? anchorIndex - 1 : anchorIndex
-        let destination = position == .before ? anchorAfterRemoval : anchorAfterRemoval + 1
-        guard sourceIndex != destination else { return false }
-
-        let item = items.remove(at: sourceIndex)
-        items.insert(item, at: destination)
+        guard updated != original else { return false }
+        self = updated
         return true
     }
 
-    private static func reserveFolderName(_ baseName: String, in names: inout Set<String>) -> String {
-        var name = baseName
-        var suffix = 1
-        while !names.insert(name).inserted {
-            name = "\(baseName)(\(suffix))"
-            suffix += 1
-        }
-        return name
-    }
-
-    private static func folderNames(in items: [Item], excluding id: UUID? = nil) -> Set<String> {
-        Set(items.compactMap { item in
-            guard case .folder(let folder) = item, folder.id != id else { return nil }
-            return folder.name
-        })
-    }
-
-    private static func pluginIDs(in items: [Item]) -> [String] {
-        items.flatMap { item in
-            switch item {
-            case .plugin(let id): [id]
-            case .folder(let folder): pluginIDs(in: folder.children)
-            }
-        }
-    }
-
-    private static func validatedItems(
-        _ items: [Item],
-        depth: Int,
-        pluginIDs: inout Set<String>,
-        folderIDs: inout Set<UUID>
-    ) throws -> [Item] {
-        var folderNames = Set<String>()
-        return try items.map { item in
-            switch item {
-            case .plugin(let id):
-                guard pluginIDs.insert(id).inserted else { throw ValidationError.duplicatePluginID }
-                return item
-            case .folder(var folder):
-                guard depth <= maximumFolderDepth else { throw ValidationError.folderDepthExceeded }
-                guard folderIDs.insert(folder.id).inserted else { throw ValidationError.duplicateFolderID }
-                folder.name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !folder.name.isEmpty else { throw ValidationError.emptyFolderName }
-                guard folderNames.insert(folder.name).inserted else { throw ValidationError.duplicateFolderName }
-                folder.children = try validatedItems(
-                    folder.children, depth: depth + 1, pluginIDs: &pluginIDs, folderIDs: &folderIDs
-                )
-                return .folder(folder)
-            }
+    private mutating func appendUnplacedRootPlugins(_ unplaced: [String]) {
+        guard !unplaced.isEmpty else { return }
+        var placed = Set(pluginIDs)
+        for id in unplaced where placed.insert(id).inserted {
+            items.append(.plugin(id))
         }
     }
 }

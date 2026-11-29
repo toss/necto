@@ -26,7 +26,7 @@ struct Sidebar: AsyncParsableCommand {
     }
 
     struct List: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Show the full sidebar tree, including hidden items.")
+        static let configuration = CommandConfiguration(abstract: "Show the full sidebar layout, including hidden items.")
         @OptionGroup var options: Options
 
         func run() async throws {
@@ -34,24 +34,26 @@ struct Sidebar: AsyncParsableCommand {
             if options.json { print(try encodeJSON(value)); return }
             guard let items = value["items"]?.arrayValue else { throw Client.Failure.protocolError }
             if items.isEmpty { print("No items in the \(options.section.rawValue) sidebar."); return }
-            Self.printItems(items, indent: "")
+            for item in items {
+                Self.printItem(item)
+                for plugin in item["children"]?.arrayValue ?? [] {
+                    Self.printItem(plugin, indent: "  ")
+                }
+            }
         }
 
-        private static func printItems(_ items: [NectoJSONValue], indent: String) {
-            for item in items {
-                guard let kind = item["kind"]?.stringValue, let id = item["id"]?.stringValue else { continue }
-                let name = item["name"]?.stringValue ?? id
-                let status: String
-                if kind == "folder" {
-                    status = item["isCollapsed"]?.boolValue == true ? " (collapsed)" : ""
-                } else {
-                    let disabled = item["enabled"]?.boolValue == false ? " (disabled)" : ""
-                    let unavailable = item["available"]?.boolValue == false ? " (unavailable)" : ""
-                    status = disabled + unavailable
-                }
-                print(displayText("\(indent)\(name) [\(kind):\(id)]\(status)"))
-                if let children = item["children"]?.arrayValue { printItems(children, indent: indent + "  ") }
+        private static func printItem(_ item: NectoJSONValue, indent: String = "") {
+            guard let kind = item["kind"]?.stringValue, let id = item["id"]?.stringValue else { return }
+            let name = item["name"]?.stringValue ?? id
+            let status: String
+            if kind == "folder" {
+                status = item["isCollapsed"]?.boolValue == true ? " (collapsed)" : ""
+            } else {
+                let disabled = item["enabled"]?.boolValue == false ? " (disabled)" : ""
+                let unavailable = item["available"]?.boolValue == false ? " (unavailable)" : ""
+                status = disabled + unavailable
             }
+            print(displayText("\(indent)\(name) [\(kind):\(id)]\(status)"))
         }
     }
 
@@ -62,13 +64,11 @@ struct Sidebar: AsyncParsableCommand {
         )
 
         struct Create: AsyncParsableCommand {
-            static let configuration = CommandConfiguration(abstract: "Create a folder with a unique name among its siblings.")
+            static let configuration = CommandConfiguration(abstract: "Create a root folder with a unique name in the section.")
             @Argument(help: "Name for the new folder.") var name: String
-            @Option(help: "Parent folder UUID. Omit for the section root.", transform: Sidebar.folderUUID)
-            var parent: UUID?
             @OptionGroup var options: Options
 
-            func run() async throws { try await edit(.create(name: name, parentID: parent), using: options) }
+            func run() async throws { try await edit(.create(name: name), using: options) }
         }
 
         struct Rename: AsyncParsableCommand {
@@ -81,7 +81,7 @@ struct Sidebar: AsyncParsableCommand {
         }
 
         struct Delete: AsyncParsableCommand {
-            static let configuration = CommandConfiguration(abstract: "Delete a folder and promote its direct children in place.")
+            static let configuration = CommandConfiguration(abstract: "Delete a folder and move its plugins to its former position.")
             @Argument(help: "The folder UUID from sidebar list.", transform: Sidebar.folderUUID) var folderID: UUID
             @OptionGroup var options: Options
 
@@ -106,13 +106,14 @@ struct Sidebar: AsyncParsableCommand {
     struct Move: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Move or reorder one sidebar item.",
-            discussion: "With no anchor, place the item first in the specified folder or last at the section root. "
+            discussion: "Plugins can move into a folder or to the section root. Folders can only move at the root. "
+                + "With no anchor, insert first in the destination folder or last at the root. "
                 + "An anchor selects its own parent unless --parent is specified, in which case they must agree."
         )
         @Argument(help: "Item from sidebar list, as plugin:<id> or folder:<uuid>.",
                   transform: NectoSidebarRequest.ItemID.init(reference:))
         var item: NectoSidebarRequest.ItemID
-        @Option(help: "Destination folder UUID.", transform: Sidebar.folderUUID) var parent: UUID?
+        @Option(help: "Destination folder UUID for a plugin.", transform: Sidebar.folderUUID) var parent: UUID?
         @Option(help: "Place immediately before this item ID.", transform: NectoSidebarRequest.ItemID.init(reference:))
         var before: NectoSidebarRequest.ItemID?
         @Option(help: "Place immediately after this item ID.", transform: NectoSidebarRequest.ItemID.init(reference:))
