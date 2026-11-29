@@ -57,14 +57,14 @@ from the app's own records, and nothing here knows it by name.
 
 ### HTTP — `necto.desktop.http.request`
 
-Version 1, `once`. Sends an HTTPS request from the Mac with `URLSession`, so the
+Version 1, `once`. Sends an HTTP request from the Mac with `URLSession`, so the
 server does not have to allow the plugin's WebView origin through CORS. Bind it in
 the manifest and call the plugin's operation ID through `necto.desktop.send(...)`.
 Desktop installation approval covers this binding; there is no per-request prompt.
 
 | Direction | Field | Meaning |
 | --- | --- | --- |
-| Input | `url` | Required absolute HTTPS URL |
+| Input | `url` | Required absolute URL: HTTPS to any host, or HTTP to this Mac |
 | Input | `method` | Required HTTP method, such as `GET` or `POST` |
 | Input | `headers?` | Object of header names and string values; each name once, in any case |
 | Input | `bodyBase64?` | Request bytes encoded as Base64; omit for no body |
@@ -76,11 +76,15 @@ Desktop installation approval covers this binding; there is no per-request promp
 Base64 is only how bytes cross the JSON bridge; the server receives the decoded
 bytes. The plugin chooses the content type, encoding and authentication headers.
 Headers that `URLSession` manages itself, such as `Host` and `Content-Length`, may be
-ignored. HTTP URLs, including localhost, are rejected.
+ignored.
 
-HTTPS redirects are followed. A redirect to another scheme fails with
-`PROVIDER_FAILED`, and a redirect to another origin drops `Authorization` and
-`Cookie`. The final response is returned whatever its status: the bridge does not
+Plain HTTP is accepted only for `localhost`, `127.0.0.1` and `[::1]`, so a plugin can
+reach a mock or development server running on the Mac. Any other HTTP URL is
+rejected with `INVALID_INPUT`; nothing leaves the Mac unencrypted.
+
+Redirects are followed when the new URL meets the same rule; any other fails with
+`PROVIDER_FAILED`. A redirect to another origin, including the same host under
+another scheme or port, drops `Authorization` and `Cookie`. The final response is returned whatever its status: the bridge does not
 retry or decide what a status means.
 
 Malformed input returns `INVALID_INPUT`. Connection and TLS failures return

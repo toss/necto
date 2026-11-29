@@ -6,7 +6,10 @@ import Foundation
 import NectoModel
 import os
 
-/// Executes a plugin's HTTPS request on the Mac, outside the WebView's CORS policy.
+/// Executes a plugin's HTTP request on the Mac, outside the WebView's CORS policy.
+///
+/// HTTPS reaches any host. Plain HTTP only reaches this Mac, where local mock and
+/// development servers run, so nothing leaves the Mac unencrypted.
 public final class NectoHTTPRequestProvider: NectoOperationProvider {
     public static let key = "necto.desktop.http.request"
 
@@ -62,13 +65,13 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
 
     public func invoke(input: NectoJSONValue, context _: NectoInvocationContext) async throws -> NectoJSONValue {
         let request = try Self.request(from: input)
-        let redirects = HTTPSRedirects()
+        let redirects = RedirectPolicy()
 
         do {
             let (data, response) = try await session.data(for: request, delegate: redirects)
             try Task.checkCancellation()
             guard !redirects.rejected.withLock({ $0 }) else {
-                throw NectoBridgeError(code: .providerFailed, message: "The server redirected to a non-HTTPS URL")
+                throw NectoBridgeError(code: .providerFailed, message: "The server redirected to a URL this bridge cannot reach")
             }
             guard let response = response as? HTTPURLResponse else {
                 throw NectoBridgeError(code: .providerFailed, message: "The server did not return an HTTP response")
@@ -109,11 +112,11 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
     }
 
     private static func request(from input: NectoJSONValue) throws -> URLRequest {
-        guard let rawURL = input["url"]?.stringValue,
-              let url = URL(string: rawURL),
-              url.scheme?.lowercased() == "https",
-              let host = url.host, !host.isEmpty else {
-            throw NectoBridgeError(code: .invalidInput, message: "url must be an absolute HTTPS URL")
+        guard let rawURL = input["url"]?.stringValue, let url = URL(string: rawURL), isReachable(url) else {
+            throw NectoBridgeError(
+                code: .invalidInput,
+                message: "url must be an absolute HTTPS URL, or an HTTP URL on localhost"
+            )
         }
         guard let method = input["method"]?.stringValue, isValidHTTPToken(method) else {
             throw NectoBridgeError(code: .invalidInput, message: "method must be a non-empty HTTP token")
@@ -148,6 +151,17 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         return request
     }
 
+    private static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "::1"]
+
+    fileprivate static func isReachable(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        switch url.scheme?.lowercased() {
+        case "https": return true
+        case "http": return loopbackHosts.contains(host)
+        default: return false
+        }
+    }
+
     private static func isValidHTTPToken(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.allSatisfy {
             (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
@@ -155,7 +169,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         }
     }
 
-    private final class HTTPSRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
         let rejected = OSAllocatedUnfairLock(initialState: false)
 
         func urlSession(
@@ -165,7 +179,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
             newRequest request: URLRequest,
             completionHandler: @escaping @Sendable (URLRequest?) -> Void
         ) {
-            guard let destination = request.url, destination.scheme?.lowercased() == "https" else {
+            guard let destination = request.url, NectoHTTPRequestProvider.isReachable(destination) else {
                 rejected.withLock { $0 = true }
                 completionHandler(nil)
                 return
@@ -180,7 +194,9 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         }
 
         private static func origin(of url: URL) -> String {
-            "\(url.host?.lowercased() ?? ""):\(url.port ?? 443)"
+            let scheme = url.scheme?.lowercased() ?? ""
+            let port = url.port ?? (scheme == "http" ? 80 : 443)
+            return "\(scheme)://\(url.host?.lowercased() ?? ""):\(port)"
         }
     }
 }

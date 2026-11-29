@@ -75,18 +75,34 @@ struct NectoHTTPRequestProviderTests {
         #expect(fixture.requests.map { $0.value(forHTTPHeaderField: "Cookie") } == ["sent=fixture", nil])
     }
 
-    @Test(arguments: [false, true])
-    func followsOnlyHTTPSRedirects(downgrade: Bool) async throws {
+    @Test(arguments: ["127.0.0.1", "localhost", "[::1]"])
+    func sendsPlainHTTPOnlyToThisMac(host: String) async throws {
+        let fixture = HTTPSFixture(.reply(200, body: Data("local".utf8)))
+        defer { fixture.stop() }
+        let url = try fixture.url(scheme: "http", host: host)
+
+        let output = try await invoke(["url": .string(url.absoluteString), "method": "GET"], provider: fixture.provider)
+
+        #expect(output["status"] == 200)
+        #expect(output["bodyBase64"] == .string(Data("local".utf8).base64EncodedString()))
+        #expect(fixture.requests.map(\.url) == [url])
+    }
+
+    @Test(arguments: [
+        ("https", "example.com", true),
+        ("http", "localhost", true),
+        ("http", "example.com", false),
+        ("ftp", "127.0.0.1", false),
+    ])
+    func followsRedirectsOnlyToReachableURLs(scheme: String, host: String, allowed: Bool) async throws {
         let destination = HTTPSFixture(.reply(200, body: Data("destination".utf8)))
         defer { destination.stop() }
-        var location = try #require(URLComponents(string: destination.url))
-        if downgrade { location.scheme = "http" }
-        let target = try #require(location.url)
+        let target = try destination.url(scheme: scheme, host: host)
         let source = HTTPSFixture(.redirect(target))
         defer { source.stop() }
         let input: NectoJSONValue = ["url": .string(source.url), "method": "GET"]
 
-        if downgrade {
+        if !allowed {
             let error = await #expect(throws: NectoBridgeError.self) { try await invoke(input, provider: source.provider) }
             #expect(error?.code == .providerFailed)
             #expect(destination.requests.isEmpty)
@@ -99,13 +115,15 @@ struct NectoHTTPRequestProviderTests {
         #expect(source.requests.count == 1)
     }
 
-    @Test(arguments: [false, true])
-    func dropsCredentialsOnlyWhenRedirectChangesOrigin(crossOrigin: Bool) async throws {
+    @Test(arguments: [
+        ("https", "127.0.0.1", false),
+        ("https", "localhost", true),
+        ("http", "127.0.0.1", true),
+    ])
+    func dropsCredentialsOnlyWhenRedirectChangesOrigin(scheme: String, host: String, crossOrigin: Bool) async throws {
         let destination = HTTPSFixture(.reply(200))
         defer { destination.stop() }
-        var location = try #require(URLComponents(string: destination.url))
-        if crossOrigin { location.host = "localhost" }
-        let source = HTTPSFixture(.redirect(try #require(location.url)))
+        let source = HTTPSFixture(.redirect(try destination.url(scheme: scheme, host: host)))
         defer { source.stop() }
 
         _ = try await invoke([
@@ -124,7 +142,9 @@ struct NectoHTTPRequestProviderTests {
         ["method": "GET"],
         ["url": "relative/path", "method": "GET"],
         ["url": "file:///etc/hosts", "method": "GET"],
-        ["url": "http://127.0.0.1:1", "method": "GET"],
+        ["url": "http://example.com", "method": "GET"],
+        ["url": "http://192.168.0.1", "method": "GET"],
+        ["url": "http://localhost.example.com", "method": "GET"],
         ["url": "https://", "method": "GET"],
         ["url": "https://127.0.0.1:1"],
         ["url": "https://127.0.0.1:1", "method": ""],
@@ -279,6 +299,11 @@ private final class HTTPSFixture: Sendable {
 
     var url: String { "https://127.0.0.1:1/\(id)" }
     var requests: [URLRequest] { received.withLock { $0 } }
+
+    /// The same fixture under another scheme and host; it is found by its path.
+    func url(scheme: String, host: String) throws -> URL {
+        try #require(URL(string: "\(scheme)://\(host):1/\(id)"))
+    }
     var provider: NectoHTTPRequestProvider {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FixtureURLProtocol.self]
