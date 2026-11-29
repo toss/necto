@@ -246,8 +246,6 @@
 "Delete Folder" = "Delete Folder";
 "Folder name" = "Folder name";
 "Rename" = "Rename";
-"Expanded" = "Expanded";
-"Collapsed" = "Collapsed";
 "Enter a folder name." = "Enter a folder name.";
 "A folder name cannot contain line breaks, tabs or control characters." = "A folder name cannot contain line breaks, tabs or control characters.";
 "A folder with that name already exists here." = "A folder with that name already exists here.";
