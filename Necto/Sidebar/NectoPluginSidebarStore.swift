@@ -3,6 +3,7 @@
 //
 
 import Foundation
+import OSLog
 
 @MainActor
 struct NectoPluginSidebarStore {
@@ -25,38 +26,31 @@ struct NectoPluginSidebarStore {
         }
     }
 
-    enum StorageError: Error, Equatable {
-        case invalidSavedSection
-    }
-
+    private static let logger = Logger(subsystem: "Necto", category: "PluginSidebar")
     let defaults: UserDefaults
 
     func load(_ kind: Kind) throws -> NectoPluginSidebarSection {
-        if let saved = try savedSection(for: kind) { return saved }
+        if let value = defaults.object(forKey: kind.sectionKey) {
+            if let data = value as? Data,
+               let section = try? JSONDecoder().decode(NectoPluginSidebarSection.self, from: data) {
+                return section
+            }
+
+            // An existing section has already taken precedence over the legacy order.
+            Self.logger.warning("Resetting the unreadable \(kind.rawValue, privacy: .public) plugin sidebar layout.")
+            let reset = NectoPluginSidebarSection()
+            try save(reset, for: kind)
+            return reset
+        }
 
         let legacyOrder = defaults.stringArray(forKey: kind.legacyOrderKey) ?? []
         let ids = Self.uniqueIDs(legacyOrder)
         let migrated = try NectoPluginSidebarSection(items: ids.map { .plugin($0) })
-        try write(migrated, for: kind)
+        try save(migrated, for: kind)
         return migrated
     }
 
     func save(_ section: NectoPluginSidebarSection, for kind: Kind) throws {
-        // Read first so an unreadable saved value is not overwritten.
-        _ = try savedSection(for: kind)
-        try write(section, for: kind)
-    }
-
-    private func savedSection(for kind: Kind) throws -> NectoPluginSidebarSection? {
-        guard let value = defaults.object(forKey: kind.sectionKey) else { return nil }
-        guard let data = value as? Data,
-              let section = try? JSONDecoder().decode(NectoPluginSidebarSection.self, from: data) else {
-            throw StorageError.invalidSavedSection
-        }
-        return section
-    }
-
-    private func write(_ section: NectoPluginSidebarSection, for kind: Kind) throws {
         let data = try JSONEncoder().encode(section)
         defaults.set(data, forKey: kind.sectionKey)
     }

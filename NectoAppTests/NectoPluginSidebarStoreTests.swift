@@ -137,12 +137,16 @@ struct NectoPluginSidebarStoreTests {
         #expect(visibleRows().map(\.id) == savedRows + reordered.map(Section.Item.ID.plugin))
     }
 
-    @Test("Desktop sidebar rows hide disabled plugins while CLI sorts the full catalog")
-    func desktopSidebarDefaultOrder() throws {
+    @Test("Desktop sidebar rows hide disabled plugins while CLI sorts the full catalog", arguments: [false, true])
+    func desktopSidebarDefaultOrder(unreadableLayout: Bool) throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
+        if unreadableLayout {
+            fixture.defaults.set(Data("invalid JSON".utf8), forKey: Store.Kind.desktop.sectionKey)
+            fixture.defaults.set(["z-visible", "a-visible"], forKey: Store.Kind.desktop.legacyOrderKey)
+        }
+        let disabled = NectoPluginLibrary.setEnabled("m-disabled", false, in: fixture.defaults)
         let state = NectoPluginSidebarState(store: fixture.store)
-        let disabled: Set<String> = ["m-disabled"]
         let catalog = [
             plugin(id: "z-visible", name: "Logs"), plugin(id: "m-disabled", name: "Logs"),
             plugin(id: "a-visible", name: "Logs"),
@@ -155,6 +159,7 @@ struct NectoPluginSidebarStoreTests {
         let listed = try #require(state.listForCLI(.desktop, catalog: catalog, disabledIDs: disabled)["items"]?.arrayValue)
         #expect(listed.map { $0["id"]?.stringValue } == ["a-visible", "m-disabled", "z-visible"])
         #expect(listed.contains { $0["id"] == "m-disabled" && $0["enabled"] == false })
+        #expect(try fixture.store.load(.desktop).items.isEmpty)
     }
 
     @Test("CLI folder edits preserve other folders and promote saved plugins in place")
@@ -421,44 +426,49 @@ struct NectoPluginSidebarStoreTests {
         #expect(try fixture.store.load(.desktop).items == expected)
     }
 
-    @Test("Malformed data, invariant violations, and a wrong preference type preserve the stored value")
-    func keepInvalidSavedSection() throws {
+    @Test("Unreadable Device layouts reset on load without restoring legacy order or changing other preferences")
+    func recoverInvalidSavedSection() throws {
         struct UnvalidatedSection: Encodable {
             let items: [NectoPluginSidebarSection.Item]
         }
-        let fixture = try Fixture()
-        defer { fixture.remove() }
-        fixture.defaults.set(["legacy"], forKey: "devicePluginOrder")
-        let state = NectoPluginSidebarState(store: fixture.store)
-        let original = state[.device]
         let invalidTree = try JSONEncoder().encode(UnvalidatedSection(items: [
             .plugin("duplicate"), .folder(.init(name: "Tools", pluginIDs: ["duplicate"])),
         ]))
-        let replacement = try Section(items: [.plugin("replacement")])
+        let desktop = try Section(items: [.folder(.init(name: "Desktop tools", pluginIDs: ["desktop-plugin"]))])
+        let catalog = [
+            plugin(id: "z-active", name: "Logs"), plugin(id: "z-disabled", name: "Archive"),
+            plugin(id: "a-disabled", name: "Utilities"), plugin(id: "a-active", name: "Logs"),
+        ]
         let key = Store.Kind.device.sectionKey
+        let legacyKey = Store.Kind.device.legacyOrderKey
 
-        for payload in [Data("invalid JSON".utf8), invalidTree] {
+        for payload in [Data("invalid JSON".utf8), invalidTree, "wrong type"] as [Any] {
+            let fixture = try Fixture()
+            defer { fixture.remove() }
+            fixture.defaults.set(["z-active", "a-disabled", "legacy-only"], forKey: legacyKey)
+            try fixture.store.save(desktop, for: .desktop)
+            let desktopKey = Store.Kind.desktop.sectionKey
+            let desktopBytes = fixture.defaults.data(forKey: desktopKey)
+            _ = NectoPluginLibrary.setEnabled("z-disabled", false, in: fixture.defaults)
+            let disabled = NectoPluginLibrary.setEnabled("a-disabled", false, in: fixture.defaults)
             fixture.defaults.set(payload, forKey: key)
-            #expect(throws: Store.StorageError.invalidSavedSection) { try fixture.store.load(.device) }
-            #expect(!state.reorder(
-                location(.plugin("b")), relativeTo: location(.plugin("a")), position: .before,
-                activePluginIDs: ["a", "b"], disabledPluginIDs: []
-            ))
-            #expect(throws: Store.StorageError.invalidSavedSection) {
-                try fixture.store.save(replacement, for: .device)
-            }
-            #expect(fixture.defaults.data(forKey: key) == payload)
-            #expect(state[.device] == original)
-        }
 
-        fixture.defaults.set("wrong type", forKey: key)
-        #expect(throws: Store.StorageError.invalidSavedSection) { try fixture.store.load(.device) }
-        #expect(!state.reorder(
-            location(.plugin("b")), relativeTo: location(.plugin("a")), position: .before,
-            activePluginIDs: ["a", "b"], disabledPluginIDs: []
-        ))
-        #expect(fixture.defaults.object(forKey: key) as? String == "wrong type")
-        #expect(state[.device] == original)
+            let state = NectoPluginSidebarState(store: fixture.store)
+            #expect(state[.device].items.isEmpty)
+            let roots = try #require(state.listForCLI(.device, catalog: catalog, disabledIDs: disabled)["items"]?.arrayValue)
+            #expect(roots.map { $0["id"]?.stringValue } == ["a-active", "z-active", "z-disabled", "a-disabled"])
+            #expect(roots.map { $0["enabled"] } == [true, true, false, false])
+            #expect(roots.allSatisfy { $0["kind"] == "plugin" && $0["available"] == true })
+            let bytes = try #require(fixture.defaults.data(forKey: key))
+            #expect(try JSONDecoder().decode(Section.self, from: bytes).items.isEmpty)
+
+            let reopened = Store(defaults: try #require(UserDefaults(suiteName: fixture.suiteName)))
+            #expect(try reopened.load(.device).items.isEmpty)
+            #expect(reopened.defaults.data(forKey: key) == bytes)
+            #expect(reopened.defaults.data(forKey: desktopKey) == desktopBytes)
+            #expect(reopened.defaults.stringArray(forKey: legacyKey) == ["z-active", "a-disabled", "legacy-only"])
+            #expect(reopened.defaults.stringArray(forKey: "disabledPluginIDs") == ["a-disabled", "z-disabled"])
+        }
     }
 
     @Test("A folder edit publishes the saved section and leaves it unchanged on failure")
@@ -478,15 +488,29 @@ struct NectoPluginSidebarStoreTests {
         }
         #expect(state[.device] == original)
         #expect(try fixture.store.load(.device) == original)
+    }
 
-        let data = Data("malformed".utf8)
-        let key = Store.Kind.device.sectionKey
-        fixture.defaults.set(data, forKey: key)
-        #expect(throws: Store.StorageError.invalidSavedSection) {
-            try state.edit(.device) { try $0.createFolder(named: "Archive") }
-        }
-        #expect(state[.device] == original)
-        #expect(fixture.defaults.data(forKey: key) == data)
+    @Test("Creating and moving after an unreadable saved layout uses the recovered section")
+    func editAfterRecovery() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let previous = Section.Folder(name: "Tools", pluginIDs: ["sample"])
+        try fixture.store.save(try Section(items: [.folder(previous)]), for: .device)
+        fixture.defaults.set(Data("malformed".utf8), forKey: Store.Kind.device.sectionKey)
+        let state = NectoPluginSidebarState(store: fixture.store)
+
+        let created = try state.editFolderForCLI(.create(name: "Tools"), in: .device)
+        let id = try #require(created["folderID"]?.stringValue.flatMap(UUID.init(uuidString:)))
+        #expect(created["name"] == "Tools")
+        #expect(id != previous.id)
+        #expect(state[.device].items == [.folder(.init(id: id, name: "Tools"))])
+        let moved = try state.moveForCLI(
+            .init(item: .plugin("sample"), parentID: id), in: .device,
+            catalog: [plugin(id: "sample", name: "Sample")], disabledIDs: []
+        )
+        #expect(moved.changed)
+        let reopened = NectoPluginSidebarState(store: fixture.store)
+        #expect(reopened[.device].items == [.folder(.init(id: id, name: "Tools", pluginIDs: ["sample"]))])
     }
 
     @Test("Disabled rows can move and serve as anchors at the root and inside a folder")
@@ -620,15 +644,6 @@ struct NectoPluginSidebarStoreTests {
         #expect(try fixture.store.load(.device) == newer)
         #expect(fixture.defaults.data(forKey: key) == newerBytes)
         #expect(state[.device] == newer)
-
-        let corrupt = Data([0, 1, 2])
-        fixture.defaults.set(corrupt, forKey: key)
-        #expect(!state.move(
-            location(.plugin("active"), parentID: closed.id), to: .into(parentID: hidden.id), in: .device,
-            activePluginIDs: active, disabledPluginIDs: []
-        ))
-        #expect(fixture.defaults.data(forKey: key) == corrupt)
-        #expect(state[.device] == newer)
     }
 
     @Test("A drop whose source or destination is hidden or in another section leaves storage unchanged")
@@ -678,8 +693,30 @@ struct NectoPluginSidebarStoreTests {
             location(.plugin("a"), parentID: left.id), relativeTo: location(.plugin("b"), parentID: left.id),
             position: .after, activePluginIDs: ["a", "b"], disabledPluginIDs: []
         ))
-        #expect(state[.device] == before)
+        #expect(state[.device] == latest)
         #expect(fixture.defaults.data(forKey: Store.Kind.device.sectionKey) == original)
+    }
+
+    @Test("A reorder that finds an unreadable layout publishes the reset even if its folder is gone")
+    func reorderAfterRecovery() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let folder = Section.Folder(name: "Tools", pluginIDs: ["a", "b"])
+        try fixture.store.save(try Section(items: [.folder(folder)]), for: .device)
+        let state = NectoPluginSidebarState(store: fixture.store)
+        fixture.defaults.set(Data("invalid".utf8), forKey: Store.Kind.device.sectionKey)
+
+        #expect(!state.reorder(
+            location(.plugin("b"), parentID: folder.id), relativeTo: location(.plugin("a"), parentID: folder.id),
+            position: .before, activePluginIDs: ["a", "b"], disabledPluginIDs: []
+        ))
+        #expect(state[.device].items.isEmpty)
+        #expect(try fixture.store.load(.device).items.isEmpty)
+        #expect(state.reorder(
+            location(.plugin("b")), relativeTo: location(.plugin("a")),
+            position: .before, activePluginIDs: ["a", "b"], disabledPluginIDs: []
+        ))
+        #expect(try fixture.store.load(.device).items == [.plugin("b"), .plugin("a")])
     }
 
     @Test("Root creation and deletion preserve other folders' saved collapse state")
@@ -728,7 +765,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(savedLayout == explicitLayout)
     }
 
-    @Test("An old development layout or nested value is unreadable")
+    @Test("An old development layout or nested value resets to the default section")
     func rejectNestedLayouts() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -742,10 +779,8 @@ struct NectoPluginSidebarStoreTests {
         {"items":[{"folder":{"id":"\(id)","name":"Archive","pluginIDs":[{"folder":{}}],"isCollapsed":false}}]}
         """
         for json in [oldDevelopmentJSON, nestedFolderJSON] {
-            let data = Data(json.utf8)
-            fixture.defaults.set(data, forKey: key)
-            #expect(throws: Store.StorageError.invalidSavedSection) { try fixture.store.load(.desktop) }
-            #expect(fixture.defaults.data(forKey: key) == data)
+            fixture.defaults.set(Data(json.utf8), forKey: key)
+            #expect(try fixture.store.load(.desktop).items.isEmpty)
         }
     }
 
@@ -855,24 +890,28 @@ struct NectoPluginSidebarStoreTests {
         #expect(try fixture.store.load(.device).pluginIDs == ["a", "hidden", "c", "off", "b"])
     }
 
-    @Test("A corrupt saved desktop section stops a disable before it changes enablement")
-    func keepEnablementOnFailure() throws {
+    @Test("Disabling a plugin recovers its unreadable saved section and keeps other enablement", arguments: Store.Kind.allCases)
+    func disableAfterRecovery(_ kind: NectoPluginSidebarStore.Kind) throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
+        let source: NectoInstalledPlugin.Source = kind == .desktop
+            ? .installed : .device(appName: "Example", appBundleID: "com.example.app")
+        let inspector = plugin(id: "inspector", name: "Inspector", source: source)
+        let saved = try Section(items: [.folder(.init(name: "Tools", pluginIDs: [inspector.id]))])
+        let otherKind: Store.Kind = kind == .desktop ? .device : .desktop
+        try fixture.store.save(saved, for: kind)
+        try fixture.store.save(saved, for: otherKind)
+        _ = NectoPluginLibrary.setEnabled("already-disabled", false, in: fixture.defaults)
         let state = NectoPluginSidebarState(store: fixture.store)
-        let original = state[.desktop]
-        let corrupt = Data("invalid".utf8)
-        let key = Store.Kind.desktop.sectionKey
-        fixture.defaults.set(corrupt, forKey: key)
-        fixture.defaults.set(["already-disabled"], forKey: "disabledPluginIDs")
+        fixture.defaults.set(Data("invalid".utf8), forKey: kind.sectionKey)
 
-        let inspector = plugin(id: "inspector", name: "Inspector")
-        #expect(throws: Store.StorageError.invalidSavedSection) {
-            try state.setEnabled(inspector, enabled: false)
-        }
-        #expect(state[.desktop] == original)
-        #expect(fixture.defaults.data(forKey: key) == corrupt)
-        #expect(fixture.defaults.stringArray(forKey: "disabledPluginIDs") == ["already-disabled"])
+        #expect(try state.setEnabled(inspector, enabled: false) == ["already-disabled", inspector.id])
+        #expect(fixture.defaults.stringArray(forKey: "disabledPluginIDs") == ["already-disabled", inspector.id])
+        let recoveredItems: [Section.Item] = kind == .desktop ? [] : [.plugin(inspector.id)]
+        #expect(state[kind].items == recoveredItems)
+        let reopened = NectoPluginSidebarState(store: fixture.store)
+        #expect(reopened[kind].items == recoveredItems)
+        #expect(reopened[otherKind] == saved)
     }
 
     private func location(

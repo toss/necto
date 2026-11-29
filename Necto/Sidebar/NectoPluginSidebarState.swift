@@ -38,6 +38,12 @@ final class NectoPluginSidebarState {
         sections[kind] ?? NectoPluginSidebarSection()
     }
 
+    private func reload(_ kind: NectoPluginSidebarStore.Kind) throws -> NectoPluginSidebarSection {
+        let section = try store.load(kind)
+        if section != self[kind] { sections[kind] = section }
+        return section
+    }
+
     func listForCLI(
         _ kind: NectoPluginSidebarStore.Kind, catalog: [NectoInstalledPlugin], disabledIDs: Set<String>
     ) -> NectoJSONValue {
@@ -189,8 +195,6 @@ final class NectoPluginSidebarState {
             return try edit(kind, change)
         } catch let error as NectoPluginSidebarSection.ValidationError {
             throw NectoBridgeError(code: .invalidInput, message: error.description)
-        } catch NectoPluginSidebarStore.StorageError.invalidSavedSection {
-            throw NectoBridgeError(code: .providerFailed, message: "The saved \(kind.rawValue) sidebar is invalid and could not be updated.")
         }
     }
 
@@ -199,14 +203,12 @@ final class NectoPluginSidebarState {
     ) throws -> Set<String> {
         let kind: NectoPluginSidebarStore.Kind = plugin.source == .installed ? .desktop : .device
         if !enabled && (kind == .desktop || NectoPluginLibrary.isEnabled(plugin.id, in: store.defaults)) {
-            var section = try store.load(kind)
+            var section = try reload(kind)
             let changed = try kind == .desktop
                 ? section.movePluginToRoot(plugin.id)
                 : section.movePluginToEnd(plugin.id, unplacedRootPluginIDs: availableDevicePluginIDs)
             if changed {
                 try store.save(section, for: kind)
-            }
-            if self[kind] != section {
                 sections[kind] = section
             }
         }
@@ -224,7 +226,7 @@ final class NectoPluginSidebarState {
         guard source.kind == anchor.kind, source.parentID == anchor.parentID, source.id != anchor.id else { return false }
         let kind = source.kind
         do {
-            var section = try store.load(kind)
+            var section = try reload(kind)
             let rows = section.visibleRows(activePluginIDs: activePluginIDs, disabledPluginIDs: disabledPluginIDs)
             let siblings = rows.filter { $0.parentID == source.parentID }
             guard siblings.contains(where: { $0.id == source.id }),

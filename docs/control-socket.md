@@ -206,9 +206,10 @@ the typed `item`, `parentID` (`null` for the root), and `changed`. For a folder,
 it also returns the resulting `name`.
 
 The socket returns `INVALID_INPUT` for unknown IDs, invalid destinations, and other
-validation failures. A corrupt saved layout that blocks a write returns
-`PROVIDER_FAILED`. The CLI reports errors on stderr and exits nonzero. Read the
-section again after editing to confirm the resulting order and names.
+validation failures. When Necto reads an unreadable saved sidebar layout, it logs
+a warning and resets that section to its default layout. Plugin enablement is
+preserved. The CLI reports errors on stderr and exits nonzero. Read the section
+again after editing to confirm the resulting order and names.
 
 ## Coding agent skills
 

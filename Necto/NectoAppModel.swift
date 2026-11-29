@@ -190,29 +190,33 @@ final class NectoAppModel {
     }
 
     /// What the Device Plugins section lists, in the order the user arranged.
-    func activeDevicePlugins(for target: NectoTarget?) -> [NectoInstalledPlugin] {
+    func activeDevicePlugins(for target: NectoTarget?, by order: [String]? = nil) -> [NectoInstalledPlugin] {
         guard let target else { return [] }
         return NectoPluginLibrary.sorted(
             devicePlugins
                 .filter { $0.target == target && !disabledIDs.contains($0.id) }
                 .map(\.plugin),
-            by: pluginSidebar[.device].pluginIDs
+            by: order ?? pluginSidebar[.device].pluginIDs
         )
     }
 
-    func disabledDevicePlugins(for target: NectoTarget?) -> [NectoInstalledPlugin] {
+    func disabledDevicePlugins(for target: NectoTarget?, by order: [String]? = nil) -> [NectoInstalledPlugin] {
         guard let target else { return [] }
         return NectoPluginLibrary.sorted(
             devicePlugins
                 .filter { $0.target == target && disabledIDs.contains($0.id) }
                 .map(\.plugin),
-            by: pluginSidebar[.device].pluginIDs
+            by: order ?? pluginSidebar[.device].pluginIDs
         )
     }
 
     /// The enabled catalog entries in the sidebar's saved order.
     var enabledPlugins: [NectoInstalledPlugin] {
-        NectoPluginLibrary.sorted(plugins.filter { !disabledIDs.contains($0.id) }, by: pluginSidebar[.desktop].pluginIDs)
+        enabledDesktopPlugins(by: pluginSidebar[.desktop].pluginIDs)
+    }
+
+    private func enabledDesktopPlugins(by order: [String]) -> [NectoInstalledPlugin] {
+        NectoPluginLibrary.sorted(plugins.filter { !disabledIDs.contains($0.id) }, by: order)
     }
 
     func reorderSidebar(
@@ -255,9 +259,10 @@ final class NectoAppModel {
         in kind: NectoPluginSidebarStore.Kind,
         for target: NectoTarget?
     ) -> (active: [String], disabled: [String]) {
+        // These IDs supply the fallback order for plugins without a saved position.
         switch kind {
-        case .device: (activeDevicePlugins(for: target).map(\.id), disabledDevicePlugins(for: target).map(\.id))
-        case .desktop: (enabledPlugins.map(\.id), [])
+        case .device: (activeDevicePlugins(for: target, by: []).map(\.id), disabledDevicePlugins(for: target, by: []).map(\.id))
+        case .desktop: (enabledDesktopPlugins(by: []).map(\.id), [])
         }
     }
 
