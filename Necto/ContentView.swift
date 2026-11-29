@@ -22,7 +22,7 @@ struct ContentView: View {
     @State private var isSearchingPlugins = false
     @State private var folderToRename: FolderRename?
     @State private var createdFolderAnchor: NectoPluginSidebarRowID?
-    @State private var searchScrollRequest: SearchScrollRequest?
+    @State private var pluginScrollRequest: PluginScrollRequest?
     @State private var folderSaveFailed = false
     @AppStorage(NectoTextSize.key) private var textPoints = Double(NectoTextSize.base)
     @AppStorage(NectoFontPreference.uiKey) private var uiFontFamily = NectoFontPreference.defaultUI
@@ -158,10 +158,16 @@ struct ContentView: View {
         var id: UUID { folder.id }
     }
 
-    private struct SearchScrollRequest: Equatable {
+    private struct PluginScrollRequest: Equatable {
         let nonce = UUID()
         let anchor: NectoPluginSidebarRows.PluginAnchor
         let target: NectoTarget?
+    }
+
+    private var selectedPluginAnchor: NectoPluginSidebarRows.PluginAnchor? {
+        guard let id = window.selectedPluginID else { return nil }
+        let kind: NectoPluginSidebarStore.Kind = model.enabledPlugins.contains { $0.id == id } ? .desktop : .device
+        return .init(kind: kind, id: id)
     }
 
     private var sidebarDragContext: NectoPluginSidebarDrag.Context {
@@ -261,11 +267,15 @@ struct ContentView: View {
                 guard let anchor else { return }
                 DispatchQueue.main.async { proxy.scrollTo(anchor) }
             }
-            .onChange(of: searchScrollRequest) { _, request in
+            .onChange(of: selectedPluginAnchor, initial: true) { _, anchor in
+                // The selected row can change without a click, including when the catalog first loads.
+                if let anchor { revealPlugin(anchor, target: window.selectedTarget) }
+            }
+            .onChange(of: pluginScrollRequest) { _, request in
                 guard let request else { return }
                 DispatchQueue.main.async {
-                    guard request == searchScrollRequest, request.target == window.selectedTarget,
-                          request.anchor.id == sidebarSelection.wrappedValue else { return }
+                    guard request == pluginScrollRequest, request.target == window.selectedTarget,
+                          request.anchor.id == window.selectedPluginID else { return }
                     proxy.scrollTo(request.anchor)
                 }
             }
@@ -387,11 +397,17 @@ struct ContentView: View {
         guard target == window.selectedTarget else { return }
         let available = model.sidebarPluginIDs(in: kind, for: target)
         guard available.active.contains(id) || available.disabled.contains(id) else { return }
-        if let revealed = model.pluginSidebar[kind].revealingPlugin(id) {
-            guard editSidebar(kind, { $0 = revealed }) != nil else { return }
-        }
+        guard revealPlugin(.init(kind: kind, id: id), target: target) else { return }
         sidebarSelection.wrappedValue = id
-        searchScrollRequest = SearchScrollRequest(anchor: .init(kind: kind, id: id), target: target)
+    }
+
+    @discardableResult
+    private func revealPlugin(_ anchor: NectoPluginSidebarRows.PluginAnchor, target: NectoTarget?) -> Bool {
+        if let revealed = model.pluginSidebar[anchor.kind].revealingPlugin(anchor.id) {
+            guard editSidebar(anchor.kind, { $0 = revealed }) != nil else { return false }
+        }
+        pluginScrollRequest = PluginScrollRequest(anchor: anchor, target: target)
+        return true
     }
 
     private func createFolder(in kind: NectoPluginSidebarStore.Kind) {
