@@ -694,7 +694,7 @@ document.getElementById("plugin-sample").innerHTML = `<div class="win">${sidebar
 /// What the user is actually deciding. Grouped by how far each permission reaches, so
 /// the answer does not depend on counting rows.
 const grants = [
-  ["necto.desktop.info", "Necto", "Which version of Necto is running."],
+  ["necto.desktop.info", "Necto", "Which version of Necto is running, and which installation it is."],
   ["necto.desktop.storage.get", "Necto", "Reads settings it stored itself, in a space only it can read."],
   ["necto.desktop.storage.set", "Necto", "Stores its own settings, in a space only it can read."],
   ["necto.desktop.targets.list", "Necto", "Which apps and devices are connected."],

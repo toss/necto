@@ -153,8 +153,14 @@ and a reproducible cURL command.
 
 | Key | Kind | Output |
 | --- | --- | --- |
-| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion` |
+| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion`, `installationID` |
 | `necto.desktop.ticks` | stream | `sequence`, `timestamp` |
+
+`installationID` tells one Necto installation from another, for a plugin that counts
+its use. Necto makes a random value on first launch and keeps it with its preferences;
+it is not derived from hardware, and removing the preferences makes a new one. Every
+plugin that binds this bridge reads the same value, and so does every connected app:
+see [which Necto called](#which-necto-called).
 
 <a id="shell-access"></a>
 
@@ -264,6 +270,22 @@ alone cannot establish safety, so bridge names describe the action, as in
 
 The host sends `plugin.invoke` and waits for a matching `plugin.result`. If the app
 disappears while a call is parked, that call fails rather than hanging.
+
+<a id="which-necto-called"></a>
+
+A handler can say which Necto called it. The host names its installation when it
+accepts the connection, and the SDK keeps that for as long as the host is attached:
+
+```swift
+necto.handle("variables.list") { input in
+    record("variables.list", from: NectoSDK.host?.installationID)
+    return ["variables": …]
+}
+```
+
+`NectoSDK.host` is nil while no host is attached, and its `installationID` is nil for
+a host older than the field. It is the same value `necto.desktop.info` returns. On
+Android it is `NectoSDK.host?.installationID` as well.
 
 A plugin can be added and taken away while the app is running:
 

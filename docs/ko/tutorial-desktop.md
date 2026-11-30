@@ -325,7 +325,8 @@ zip 파일도 돼요. 래퍼 폴더가 있는 릴리스 아카이브와 Finder�
 알아서 처리해요.
 
 파일을 저장하기 전에 Necto가 승인 시트를 보여 줘요. 플러그인의 출처와 요청한
-모든 브리지를 "Which version of Necto is running", "Which apps and devices are connected"
+모든 브리지를 "Which version of Necto is running, and which installation it is",
+"Which apps and devices are connected"
 같은 문구로 표시해요. 승인하면 설치되고 거절하면 파일을 남기지 않아요.
 별도의 권한 이름이나 부분 허용을 두지 않는 이유는
 [plugin-manifest.md](plugin-manifest.md)를 참고하세요.

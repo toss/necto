@@ -23,6 +23,8 @@ final class NectoSDKRuntime: @unchecked Sendable {
     /// Held for the life of the connection. Releasing it would close the socket.
     private var session: NectoMessageSession?
     private var storedStatus: NectoSDK.Status = .stopped
+    /// Belongs to `session`: cleared wherever that changes, set once its hello is accepted.
+    private var storedHost: NectoHost?
     private var statusContinuations: [UUID: AsyncStream<NectoSDK.Status>.Continuation] = [:]
     private var registered: [any NectoPlugin] = []
     private var registeringIDs: Set<String> = []
@@ -34,6 +36,8 @@ final class NectoSDKRuntime: @unchecked Sendable {
         get { lock.withLock { storedStatus } }
         set { lock.withLock { setStatusLocked(newValue) } }
     }
+
+    var host: NectoHost? { lock.withLock { storedHost } }
 
     private func setStatusLocked(_ value: NectoSDK.Status) {
         guard storedStatus != value else { return }
@@ -203,6 +207,7 @@ final class NectoSDKRuntime: @unchecked Sendable {
         generation = nil
         self.listener = nil
         self.session = nil
+        storedHost = nil
         stopRegistrationUpdatesLocked()
         let pending = requests.values.map(\.task)
         requests.removeAll()
@@ -234,6 +239,7 @@ final class NectoSDKRuntime: @unchecked Sendable {
             requests.removeAll()
             stopRegistrationUpdatesLocked()
             self.session = session
+            storedHost = nil
             return previous
         }
         guard let previous else { session.close(); return }
@@ -265,7 +271,12 @@ final class NectoSDKRuntime: @unchecked Sendable {
                 session.close()
                 return
             }
-            setStatus(.connected(appBundleID: hello.appBundleID), for: session)
+            lock.withLock {
+                guard self.session === session else { return }
+                // Before the status, so whoever sees `.connected` can already read it.
+                storedHost = NectoHost(installationID: ack.hostInstallationID)
+                setStatusLocked(.connected(appBundleID: hello.appBundleID))
+            }
 
             startRegistrationUpdates(through: session)
             await readMessages(from: session)
@@ -480,6 +491,7 @@ final class NectoSDKRuntime: @unchecked Sendable {
         let pending = lock.withLock { () -> [Task<Void, Never>]? in
             guard self.session === session else { return nil }
             self.session = nil
+            storedHost = nil
             stopRegistrationUpdatesLocked()
             setStatusLocked(.listening(port: listener?.port ?? 0))
             defer { requests.removeAll() }

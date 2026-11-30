@@ -169,7 +169,8 @@ final class NectoAppModel {
     static let androidSDKKey = "androidSDKPath"
 
     private let connections = NectoConnectionCenter(
-        androidSDK: UserDefaults.standard.string(forKey: NectoAppModel.androidSDKKey)
+        androidSDK: UserDefaults.standard.string(forKey: NectoAppModel.androidSDKKey),
+        installationID: NectoInstallationID.current()
     )
     /// The last SDK change, so edits typed one after another arrive in order.
     private var androidSDKChange: Task<Void, Never>?
@@ -801,7 +802,10 @@ final class NectoAppModel {
             await registry.registerHostProvider(NectoNotificationProvider(action: action))
         }
         await registry.registerHostProvider(NectoBackgroundProvider())
-        await registry.registerHostProvider(NectoHostInfoProvider(nectoVersion: Self.nectoVersion))
+        await registry.registerHostProvider(NectoHostInfoProvider(
+            nectoVersion: Self.nectoVersion,
+            installationID: NectoInstallationID.current()
+        ))
         await registry.registerHostProvider(NectoFileSaveProvider())
         await registry.registerHostProvider(NectoFileRevealProvider())
         await registry.registerHostProvider(NectoHostTicksProvider())

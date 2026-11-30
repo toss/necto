@@ -78,7 +78,11 @@ private struct SessionHarness: Sendable {
         #expect(runtime.register(SessionPlugin(started: started.continuation, cancelled: cancelled.continuation)))
     }
 
-    func connect(gate: CatalogWriteGate? = nil, beforeAcknowledgement: (@Sendable () -> Void)? = nil) async throws -> (host: NectoMessageSession, worker: Task<Void, Never>) {
+    func connect(
+        gate: CatalogWriteGate? = nil,
+        hostInstallationID: String? = nil,
+        beforeAcknowledgement: (@Sendable () -> Void)? = nil
+    ) async throws -> (host: NectoMessageSession, worker: Task<Void, Never>) {
         var descriptors: [Int32] = [-1, -1]
         try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
         let appStream = NectoSocketStream(descriptor: descriptors[0])
@@ -94,7 +98,7 @@ private struct SessionHarness: Sendable {
                 #expect(hello.protocolVersion == NectoProtocol.currentVersion)
                 beforeAcknowledgement?()
                 // SwiftPM's test runner has no app bundle identity; this test host accepts it.
-                try await host.send(NectoHandshakeAck(accepted: true))
+                try await host.send(NectoHandshakeAck(accepted: true, hostInstallationID: hostInstallationID))
                 let envelope = try await host.receive(NectoEnvelope.self)
                 #expect(envelope.type == .pluginRegister)
                 let registration = try envelope.decode(NectoPluginRegistration.self)
@@ -266,6 +270,27 @@ struct NectoSDKSessionTests {
             #expect(reply.error == nil)
         }
         second.host.close()
+        await second.worker.value
+    }
+
+    @Test("the host is known while it is attached and forgotten once it leaves")
+    func hostIdentity() async throws {
+        let harness = SessionHarness()
+        #expect(harness.runtime.host == nil)
+
+        let first = try await harness.connect(hostInstallationID: "installation")
+        defer { first.host.close(); first.worker.cancel(); harness.runtime.stop() }
+        #expect(harness.runtime.host == NectoHost(installationID: "installation"))
+        first.host.close()
+        await first.worker.value
+        #expect(harness.runtime.host == nil)
+
+        // A host older than the field still attaches; it just cannot be told apart.
+        let second = try await harness.connect()
+        defer { second.host.close(); second.worker.cancel() }
+        #expect(harness.runtime.host == NectoHost(installationID: nil))
+        harness.runtime.stop()
+        #expect(harness.runtime.host == nil)
         await second.worker.value
     }
 

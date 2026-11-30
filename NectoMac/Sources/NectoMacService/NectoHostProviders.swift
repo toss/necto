@@ -14,15 +14,18 @@ public struct NectoHostInfoProvider: NectoOperationProvider {
     )
 
     private let nectoVersion: NectoSemanticVersion
+    private let installationID: String
 
-    public init(nectoVersion: NectoSemanticVersion) {
+    public init(nectoVersion: NectoSemanticVersion, installationID: String) {
         self.nectoVersion = nectoVersion
+        self.installationID = installationID
     }
 
     public func invoke(input _: NectoJSONValue, context _: NectoInvocationContext) async throws -> NectoJSONValue {
         [
             "nectoVersion": .string(nectoVersion.description),
             "protocolVersion": .number(Double(NectoProtocol.currentVersion)),
+            "installationID": .string(installationID),
         ]
     }
 }

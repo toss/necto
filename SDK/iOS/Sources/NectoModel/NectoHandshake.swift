@@ -60,24 +60,32 @@ public struct NectoHandshakeAck: Sendable, Hashable, Codable {
     public let accepted: Bool
     public let rejection: Rejection?
     public let hostProtocolVersion: Int
+    /// Which Necto installation answered: a random value that installation made for
+    /// itself, not a hardware identifier. Absent from a refusal, and from a host
+    /// older than this field.
+    public let hostInstallationID: String?
 
-    public init(accepted: Bool, rejection: Rejection? = nil) {
+    public init(accepted: Bool, rejection: Rejection? = nil, hostInstallationID: String? = nil) {
         self.accepted = accepted
         self.rejection = rejection
         hostProtocolVersion = NectoProtocol.currentVersion
+        self.hostInstallationID = hostInstallationID
     }
 
     /// Decides whether a hello can start a session.
     ///
     /// Necto speaks one protocol version. A mismatch fails the connection rather than
     /// negotiating, so a stale app cannot half work against a newer host.
-    public static func evaluate(_ hello: NectoHandshakeHello) -> NectoHandshakeAck {
+    public static func evaluate(
+        _ hello: NectoHandshakeHello,
+        hostInstallationID: String? = nil
+    ) -> NectoHandshakeAck {
         guard NectoProtocol.isSupported(version: hello.protocolVersion) else {
             return NectoHandshakeAck(accepted: false, rejection: .unsupportedProtocolVersion)
         }
         guard !hello.appBundleID.isEmpty else {
             return NectoHandshakeAck(accepted: false, rejection: .missingAppIdentity)
         }
-        return NectoHandshakeAck(accepted: true)
+        return NectoHandshakeAck(accepted: true, hostInstallationID: hostInstallationID)
     }
 }
