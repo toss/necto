@@ -36,6 +36,10 @@ struct ContentView: View {
     /// in has to leave them room. macOS draws them; everything else here is ours.
     private static let trafficLightsWidth: CGFloat = 78
 
+    // The sidebar list's outer inset and the native outline gutter shift root rows by
+    // 24pt. Offset leading padding for app and device rows and group titles only.
+    private static let sidebarRootInset: CGFloat = 24
+
     var body: some View {
         NectoSplitView(sidebar: sidebar, detail: detail)
             .background(NectoTheme.background)
@@ -213,6 +217,7 @@ struct ContentView: View {
                         iconData: app.devices.first?.appIcon,
                         scale: scale
                     )
+                    .padding(.leading, -Self.sidebarRootInset)
                     .plainRow()
                     .id(SidebarAnchor.app(app.id))
 
@@ -224,6 +229,7 @@ struct ContentView: View {
                         ) {
                             window.selectedAppID = device.id
                         }
+                        .padding(.leading, -Self.sidebarRootInset)
                         .plainRow()
                     }
                 }
@@ -287,6 +293,7 @@ struct ContentView: View {
         let target = window.selectedTarget
         let header = HStack(spacing: 0) {
             SidebarGroup(title: NectoL10n.text(title), scale: scale)
+                .padding(.leading, -Self.sidebarRootInset)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 if showsSearch {
