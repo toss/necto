@@ -8,6 +8,7 @@ resolves that to one of these.
 - How a bridge is named
 - Host bridges
 - App bridges
+- Saving a file
 - What Necto does not offer
 
 ## How a bridge is named
@@ -283,6 +284,25 @@ subscription. `NectoNetworkPlugin.report(_:)` stores records in the app and noti
 its `network-records.observe` subscribers. The panel subscribes through
 `necto.device.subscribe("records.observe", ...)`; there is no public `bridge.emit`
 API or feature-specific host channel adapter for these records.
+
+## Saving a file
+
+A panel saves a file with the standard `<a download>`; there is no bridge for it.
+
+```ts
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+link.download = "records.json";
+link.click();
+```
+
+Necto asks where to save it with the macOS save panel, naming the plugin and using
+`download` as the suggested name, and the plugin never learns the path. Only a `blob:`
+URL the panel created or a `data:` URL, started from the panel's main frame while the
+panel is on screen, is saved. A download from an iframe or another origin is refused,
+as is a second one while the save panel is open, and cancelling writes nothing. A
+link to one of the panel's own assets is a navigation, not a download: fetch it and
+save the blob.
 
 ## What Necto does not offer
 
