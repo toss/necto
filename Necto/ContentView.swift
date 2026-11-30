@@ -253,6 +253,12 @@ struct ContentView: View {
             }
             .listStyle(.plain)
             .focusEffectDisabled()
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                guard !isSearchingPlugins, folderToRename == nil,
+                      press.modifiers.intersection([.shift, .option, .control, .command]).isEmpty else { return .ignored }
+                movePluginSelection(by: press.key == .downArrow ? 1 : -1)
+                return .handled
+            }
             .listSectionSeparator(.hidden)
             .contentMargins(.all, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
@@ -541,6 +547,22 @@ struct ContentView: View {
                 window.isShowingSettings = false
             }
         )
+    }
+
+    private func movePluginSelection(by offset: Int) {
+        let context = sidebarDragContext
+        let pluginIDs = [context.device, context.desktop].flatMap { section in
+            section.layout.availablePluginIDsInOrder(
+                activePluginIDs: section.activePluginIDs, disabledPluginIDs: section.disabledPluginIDs
+            )
+        }
+        if let selected = sidebarSelection.wrappedValue, let index = pluginIDs.firstIndex(of: selected) {
+            let next = index + offset
+            guard pluginIDs.indices.contains(next) else { return }
+            sidebarSelection.wrappedValue = pluginIDs[next]
+        } else {
+            sidebarSelection.wrappedValue = offset > 0 ? pluginIDs.first : pluginIDs.last
+        }
     }
 
     @ViewBuilder

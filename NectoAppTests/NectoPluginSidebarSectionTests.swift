@@ -11,6 +11,20 @@ struct NectoPluginSidebarSectionTests {
     typealias Folder = Section.Folder
     typealias Item = Section.Item
 
+    @Test("Keyboard order includes available children of closed folders and off device rows")
+    func keyboardPluginOrder() throws {
+        let tools = Folder(name: "Tools", pluginIDs: ["child", "unavailable", "child-off"], isCollapsed: true)
+        var section = try Section(items: [.plugin("before"), .folder(tools), .folder(Folder(name: "Empty")), .plugin("after")])
+        let active = ["unplaced", "after", "child", "before"]
+        let disabled = ["unplaced-off", "child-off"]
+        let expected = ["before", "child", "child-off", "after", "unplaced", "unplaced-off"]
+
+        #expect(section.availablePluginIDsInOrder(activePluginIDs: active, disabledPluginIDs: disabled) == expected)
+        try section.toggleFolder(tools.id)
+        #expect(section.availablePluginIDsInOrder(activePluginIDs: active, disabledPluginIDs: disabled) == expected)
+        #expect(section.availablePluginIDsInOrder(activePluginIDs: [], disabledPluginIDs: []).isEmpty)
+    }
+
     @Test("Moving either visible row around a hidden sibling keeps the hidden sibling's position relative to the untouched row")
     func insertAroundHiddenSibling() throws {
         let saved = try Section(items: [.plugin("a"), .plugin("c"), .plugin("b")])

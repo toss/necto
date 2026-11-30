@@ -160,6 +160,13 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         }
     }
 
+    func availablePluginIDsInOrder(activePluginIDs: [String], disabledPluginIDs: [String]) -> [String] {
+        let availableIDs = activePluginIDs + disabledPluginIDs
+        var remaining = Set(availableIDs)
+        // Saved placements come first, including children of collapsed folders.
+        return (pluginIDs + availableIDs).filter { remaining.remove($0) != nil }
+    }
+
     func folder(withID id: UUID) -> Folder? {
         folderPlacement(id)?.folder
     }
