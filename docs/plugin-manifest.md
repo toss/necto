@@ -291,6 +291,7 @@ context.operations
 //    unavailableReason: "The selected app does not provide this operation" }]
 
 context.target  // selected target, or undefined
+context.host    // { nectoVersion, installationID }, or undefined on an older Necto
 ```
 
 `available: false` means nothing here answers that bridge: no app is selected, the

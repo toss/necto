@@ -661,7 +661,8 @@ const samplePane = () => `
       <div class="necto-code-block">
         <pre class="necto-code">{
   "nectoVersion": "0.4.2",
-  "protocolVersion": 1
+  "protocolVersion": 1,
+  "installationID": "6f1c2a4e-…"
 }</pre>
       </div>
 

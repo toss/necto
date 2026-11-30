@@ -42,7 +42,7 @@ export function hasErrorCode(
   return isNectoBridgeError(value) && value.code === code;
 }
 
-/** Reads identity, available operations and the selected target. */
+/** Reads identity, available operations, the selected target and the host. */
 export function context(): Promise<NectoPluginContext> {
   return callHost<NectoPluginContext>("context");
 }

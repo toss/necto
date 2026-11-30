@@ -196,6 +196,19 @@ private actor DeferredProvider: NectoOperationProvider {
     #expect(await registry.context(pluginID: "network-logger", target: second)?.pluginVersion == "2.0.0")
 }
 
+@Test func contextSaysWhichHostThePluginRunsIn() async throws {
+    let host = NectoHostInfo(nectoVersion: "1.2.3", installationID: "installation")
+    let told = NectoPluginRegistry(host: host)
+    let untold = NectoPluginRegistry()
+    for registry in [told, untold] {
+        await registry.registerHostProvider(StubProvider())
+        try await registry.install(manifest: makeManifest(), sourceIdentity: "fixture")
+    }
+
+    #expect(await told.context(pluginID: "network-logger", target: nil)?.host == host)
+    #expect(await untold.context(pluginID: "network-logger", target: nil)?.host == nil)
+}
+
 private func makeRegistry() -> NectoPluginRegistry {
     NectoPluginRegistry()
 }

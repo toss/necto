@@ -159,8 +159,17 @@ and a reproducible cURL command.
 `installationID` tells one Necto installation from another, for a plugin that counts
 its use. Necto makes a random value on first launch and keeps it with its preferences;
 it is not derived from hardware, and removing the preferences makes a new one. Every
-plugin that binds this bridge reads the same value, and so does every connected app:
-see [which Necto called](#which-necto-called).
+plugin reads the same value, and so does every connected app: see
+[which Necto called](#which-necto-called).
+
+A plugin does not have to bind this bridge to read it. `necto.context()` carries the
+same `nectoVersion` and `installationID` as `host`, which is `undefined` on a Necto
+older than the field:
+
+```js
+const { host } = await necto.context();
+host?.installationID
+```
 
 <a id="shell-access"></a>
 

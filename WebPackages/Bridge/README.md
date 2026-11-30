@@ -17,6 +17,8 @@ import { necto } from "@necto/bridge";
 
 const context = await necto.context();
 console.log(context.operations.filter((operation) => operation.available), context.target);
+// The Necto this runs in. Undefined on a Necto older than the field.
+console.log(context.host?.nectoVersion, context.host?.installationID);
 
 // Answered by the Mac.
 const info = await necto.desktop.send<{ nectoVersion: string }>("host.info");

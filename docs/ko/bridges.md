@@ -152,9 +152,18 @@ Mac 앱이 제공해요. 따로 언급하지 않았다면 앱 연결 여부와 �
 
 `installationID`는 사용량을 세는 플러그인이 Necto 설치를 서로 구분할 때 써요.
 Necto가 처음 실행될 때 무작위 값을 만들어 환경설정과 함께 보관해요. 하드웨어에서
-만든 값이 아니고, 환경설정을 지우면 새 값이 만들어져요. 이 브리지를 바인딩한
-플러그인은 모두 같은 값을 읽고, 연결된 앱도 같은 값을 받아요.
+만든 값이 아니고, 환경설정을 지우면 새 값이 만들어져요. 모든 플러그인이 같은
+값을 읽고, 연결된 앱도 같은 값을 받아요.
 [어느 Necto가 호출했는지](#which-necto-called)를 참고하세요.
+
+이 브리지를 바인딩하지 않아도 읽을 수 있어요. `necto.context()`가 같은
+`nectoVersion`과 `installationID`를 `host`로 담아 줘요. 이 필드보다 오래된
+Necto에서는 `host`가 `undefined`예요.
+
+```js
+const { host } = await necto.context();
+host?.installationID
+```
 
 <a id="shell-access"></a>
 

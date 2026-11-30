@@ -88,7 +88,8 @@ export default defineConfig({
         "type": "object",
         "properties": {
           "nectoVersion": { "type": "string" },
-          "protocolVersion": { "type": "number" }
+          "protocolVersion": { "type": "number" },
+          "installationID": { "type": "string" }
         },
         "required": ["nectoVersion", "protocolVersion"],
         "additionalProperties": true

@@ -90,7 +90,8 @@ call, and anything not declared here is not connected by the runtime.
         "type": "object",
         "properties": {
           "nectoVersion": { "type": "string" },
-          "protocolVersion": { "type": "number" }
+          "protocolVersion": { "type": "number" },
+          "installationID": { "type": "string" }
         },
         "required": ["nectoVersion", "protocolVersion"],
         "additionalProperties": true
