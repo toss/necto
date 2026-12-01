@@ -53,12 +53,14 @@ final class NectoPluginPage {
          uiFontFamily: String = NectoFontPreference.defaultUI,
          codeFontFamily: String = NectoFontPreference.defaultCode,
          locale: String = "en", isDark: Bool = false,
-         websiteDataStore: WKWebsiteDataStore? = nil) {
+         websiteDataStore: WKWebsiteDataStore? = nil,
+         downloadDestination: NectoDownloadDestination? = nil) {
         let originHost = plugin.principal.map(NectoPluginSchemeHandler.originHost(for:))
             ?? UUID().uuidString.lowercased()
         bridge = NectoBridgeCoordinator(plugin: plugin, originHost: originHost, registry: registry, target: target, find: find,
                                         uiFontFamily: uiFontFamily, codeFontFamily: codeFontFamily,
-                                        locale: locale, isDarkAppearance: isDark)
+                                        locale: locale, isDarkAppearance: isDark,
+                                        downloadDestination: downloadDestination)
         let controller = WKUserContentController()
         controller.addUserScript(NectoBridgeCoordinator.localeUserScript(locale))
         controller.addScriptMessageHandler(bridge, contentWorld: .page, name: NectoBridgeCoordinator.handlerName)
@@ -119,8 +121,12 @@ final class NectoPluginPage {
     }
 }
 
+/// Asks where to save a file a panel downloads. Nil means the user cancelled.
+/// The default is the save panel; tests answer for it.
+typealias NectoDownloadDestination = @MainActor (_ suggestedFilename: String, _ window: NSWindow) async -> URL?
+
 @MainActor
-final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKDownloadDelegate {
     static let handlerName = "necto"
 
     private let plugin: NectoInstalledPlugin
@@ -160,6 +166,13 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
     }
 
     weak var webView: WKWebView?
+    private let downloadDestination: NectoDownloadDestination?
+    /// WebKit holds a download's delegate weakly, and nothing else keeps it alive. The
+    /// value, once the user has chosen, is where WebKit writes and where the file then goes.
+    private var downloads: [WKDownload: (staging: URL, destination: URL)?] = [:]
+    /// One question at a time: a panel can't stack save panels over the window.
+    private var isChoosingDestination = false
+    private weak var savePanel: NSSavePanel?
 
     init(
         plugin: NectoInstalledPlugin,
@@ -170,7 +183,8 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
         uiFontFamily: String,
         codeFontFamily: String,
         locale: String,
-        isDarkAppearance: Bool
+        isDarkAppearance: Bool,
+        downloadDestination: NectoDownloadDestination? = nil
     ) {
         self.plugin = plugin
         self.originHost = originHost
@@ -181,6 +195,7 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
         self.codeFontFamily = codeFontFamily
         self.locale = locale
         self.isDarkAppearance = isDarkAppearance
+        self.downloadDestination = downloadDestination
     }
 
     deinit {
@@ -190,6 +205,9 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
     }
 
     func invalidate() {
+        for download in downloads.keys { download.cancel() }
+        downloads.removeAll()
+        savePanel?.cancel(nil)
         recoveryTask?.cancel()
         recoveryTask = nil
         find?.detach(webView)
@@ -249,6 +267,10 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
+        if navigationAction.shouldPerformDownload, isPanelDownload(navigationAction) {
+            decisionHandler(.download)
+            return
+        }
         let url = navigationAction.request.url
         let trusted = url?.scheme == NectoPluginSchemeHandler.scheme && url?.host == originHost
         decisionHandler(trusted ? .allow : .cancel)
@@ -257,6 +279,91 @@ final class NectoBridgeCoordinator: NSObject, WKScriptMessageHandlerWithReply, W
            let url, ["https", "http"].contains(url.scheme), url.user == nil, url.password == nil {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// A file the panel itself made: a `blob:` or `data:` URL behind `<a download>` in its
+    /// own main frame. Anything else stays a navigation, decided as before.
+    private func isPanelDownload(_ action: WKNavigationAction) -> Bool {
+        let origin = action.sourceFrame.securityOrigin
+        guard action.sourceFrame.isMainFrame, origin.protocol == NectoPluginSchemeHandler.scheme,
+              origin.host == originHost, let url = action.request.url else { return false }
+        return Self.isPanelFile(url, originHost: originHost)
+    }
+
+    /// A `data:` URL, or a `blob:` URL the panel's own origin created. A blob URL names
+    /// the origin that made it: blob:necto-plugin://<host>/<uuid>.
+    static func isPanelFile(_ url: URL, originHost: String) -> Bool {
+        switch url.scheme {
+        case "data":
+            return true
+        case "blob":
+            let creator = URL(string: String(url.absoluteString.dropFirst("blob:".count)))
+            return creator?.scheme == NectoPluginSchemeHandler.scheme && creator?.host == originHost
+        default:
+            return false
+        }
+    }
+
+    func webView(_: WKWebView, navigationAction _: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+        downloads[download] = .some(nil)
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing _: URLResponse,
+                  suggestedFilename: String) async -> URL? {
+        // Only a panel on screen asks, and only one question at a time, so a panel the user
+        // can't see, or one clicking in a loop, can't cover the window with save panels.
+        guard downloads[download] != nil, !isChoosingDestination,
+              let webView, !webView.isHidden, let window = webView.window else {
+            downloads[download] = nil
+            return nil
+        }
+        isChoosingDestination = true
+        let destination = await (downloadDestination ?? askWhereToSave)(suggestedFilename, window)
+        isChoosingDestination = false
+        guard let destination, downloads[download] != nil,
+              let staging = try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                                           appropriateFor: destination, create: true) else {
+            downloads[download] = nil
+            return nil
+        }
+        // WebKit won't write over a file, and a file the user chose to replace stays until
+        // the new one is complete.
+        let written = staging.appending(path: destination.lastPathComponent)
+        downloads[download] = (written, destination)
+        return written
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let entry = downloads.removeValue(forKey: download), let target = entry else { return }
+        let written = target.staging
+        do {
+            if FileManager.default.fileExists(atPath: target.destination.path) {
+                _ = try FileManager.default.replaceItemAt(target.destination, withItemAt: written)
+            } else {
+                try FileManager.default.moveItem(at: written, to: target.destination)
+            }
+        } catch {
+            NSLog("Necto: %@ could not save a download: %@", plugin.id, error.localizedDescription)
+        }
+        try? FileManager.default.removeItem(at: written.deletingLastPathComponent())
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData _: Data?) {
+        if let entry = downloads.removeValue(forKey: download), let target = entry {
+            try? FileManager.default.removeItem(at: target.staging.deletingLastPathComponent())
+        }
+        if (error as? URLError)?.code != .cancelled {
+            NSLog("Necto: %@ could not save a download: %@", plugin.id, error.localizedDescription)
+        }
+    }
+
+    private func askWhereToSave(_ suggestedFilename: String, _ window: NSWindow) async -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        panel.message = NectoL10n.format("%@ wants to save a file.", plugin.manifest.name)
+        savePanel = panel
+        return await panel.beginSheetModal(for: window) == .OK ? panel.url : nil
     }
 
     static func localeUserScript(_ locale: String) -> WKUserScript {

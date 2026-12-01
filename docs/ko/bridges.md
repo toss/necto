@@ -8,6 +8,7 @@
 - 브리지 이름을 짓는 방법
 - 호스트 브리지
 - 앱 브리지
+- 파일 저장하기
 - Necto가 제공하지 않는 것
 
 ## 브리지 이름을 짓는 방법
@@ -276,6 +277,24 @@ NectoSDK.unregister(id: "com.example.variables")
 `network-records.observe` 구독자에게 변경을 알려요. 패널은
 `necto.device.subscribe("records.observe", ...)`로 구독해요. 이를 위한 공개
 `bridge.emit` API나 기능 전용 호스트 채널 어댑터는 없어요.
+
+## 파일 저장하기
+
+패널은 표준 `<a download>`로 파일을 저장해요. 이를 위한 브리지는 없어요.
+
+```ts
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+link.download = "records.json";
+link.click();
+```
+
+Necto는 macOS 저장 창에 플러그인 이름을 보여 주며 저장 위치를 묻고, `download` 값을
+기본 이름으로 써요. 플러그인은 저장 경로를 알 수 없어요. 패널이 화면에 보이는 동안
+메인 프레임에서 시작한, 패널이 만든 `blob:` URL이나 `data:` URL만 저장해요. iframe이나
+다른 출처에서 시작한 다운로드, 저장 창이 열려 있는 동안 들어온 두 번째 다운로드는
+거부하고, 저장 창을 취소하면 아무것도 쓰지 않아요. 패널 자신의 에셋으로 가는 링크는
+다운로드가 아니라 이동이에요. 파일을 fetch해서 blob으로 저장하세요.
 
 ## Necto가 제공하지 않는 것
 

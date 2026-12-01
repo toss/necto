@@ -241,3 +241,4 @@
 
 "Search plugins" = "플러그인 검색";
 "No plugins found" = "검색 결과 없음";
+"%@ wants to save a file." = "%@ 플러그인이 파일을 저장하려고 해요.";
