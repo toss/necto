@@ -8,6 +8,7 @@
 - 브리지 이름을 짓는 방법
 - 호스트 브리지
 - 앱 브리지
+- 파일 저장하기
 - Necto가 제공하지 않는 것
 
 ## 브리지 이름을 짓는 방법
@@ -147,8 +148,23 @@ Mac 앱이 제공해요. 따로 언급하지 않았다면 앱 연결 여부와 �
 
 | 키 | 종류 | 출력 |
 | --- | --- | --- |
-| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion` |
+| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion`, `installationID` |
 | `necto.desktop.ticks` | stream | `sequence`, `timestamp` |
+
+`installationID`는 사용량을 세는 플러그인이 Necto 설치를 서로 구분할 때 써요.
+Necto가 처음 실행될 때 무작위 값을 만들어 환경설정과 함께 보관해요. 하드웨어에서
+만든 값이 아니고, 환경설정을 지우면 새 값이 만들어져요. 모든 플러그인이 같은
+값을 읽고, 연결된 앱도 같은 값을 받아요.
+[어느 Necto가 호출했는지](#which-necto-called)를 참고하세요.
+
+이 브리지를 바인딩하지 않아도 읽을 수 있어요. `necto.context()`가 같은
+`nectoVersion`과 `installationID`를 `host`로 담아 줘요. 이 필드보다 오래된
+Necto에서는 `host`가 `undefined`예요.
+
+```js
+const { host } = await necto.context();
+host?.installationID
+```
 
 <a id="shell-access"></a>
 
@@ -257,6 +273,22 @@ struct VariablesPlugin: NectoPlugin {
 호스트는 `plugin.invoke`를 보내고 그에 대응하는 `plugin.result`를
 기다려요. 응답 대기 중에 앱 연결이 끊기면 호출은 실패해요.
 
+<a id="which-necto-called"></a>
+
+핸들러는 어느 Necto가 호출했는지 알 수 있어요. 호스트는 연결을 수락할 때 자신의
+설치 식별자를 알려 주고, SDK는 호스트가 붙어 있는 동안 그 값을 보관해요.
+
+```swift
+necto.handle("variables.list") { input in
+    record("variables.list", from: NectoSDK.host?.installationID)
+    return ["variables": …]
+}
+```
+
+호스트가 붙어 있지 않으면 `NectoSDK.host`는 nil이고, 이 필드보다 오래된 호스트면
+`installationID`가 nil이에요. `necto.desktop.info`가 반환하는 값과 같아요.
+Android에서도 `NectoSDK.host?.installationID`로 읽어요.
+
 플러그인은 앱이 실행 중인 동안에도 추가되고 제거될 수 있어요.
 
 ```swift
@@ -276,6 +308,24 @@ NectoSDK.unregister(id: "com.example.variables")
 `network-records.observe` 구독자에게 변경을 알려요. 패널은
 `necto.device.subscribe("records.observe", ...)`로 구독해요. 이를 위한 공개
 `bridge.emit` API나 기능 전용 호스트 채널 어댑터는 없어요.
+
+## 파일 저장하기
+
+패널은 표준 `<a download>`로 파일을 저장해요. 이를 위한 브리지는 없어요.
+
+```ts
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+link.download = "records.json";
+link.click();
+```
+
+Necto는 macOS 저장 창에 플러그인 이름을 보여 주며 저장 위치를 묻고, `download` 값을
+기본 이름으로 써요. 플러그인은 저장 경로를 알 수 없어요. 패널이 화면에 보이는 동안
+메인 프레임에서 시작한, 패널이 만든 `blob:` URL이나 `data:` URL만 저장해요. iframe이나
+다른 출처에서 시작한 다운로드, 저장 창이 열려 있는 동안 들어온 두 번째 다운로드는
+거부하고, 저장 창을 취소하면 아무것도 쓰지 않아요. 패널 자신의 에셋으로 가는 링크는
+다운로드가 아니라 이동이에요. 파일을 fetch해서 blob으로 저장하세요.
 
 ## Necto가 제공하지 않는 것
 

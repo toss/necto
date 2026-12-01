@@ -279,6 +279,7 @@ context.operations
 //    unavailableReason: "The selected app does not provide this operation" }]
 
 context.target  // selected target, or undefined
+context.host    // { nectoVersion, installationID }, or undefined on an older Necto
 ```
 
 `available: false`는 현재 그 브리지에 응답할 프로바이더가 없다는 뜻이에요. 선택된

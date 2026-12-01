@@ -135,7 +135,7 @@ private struct GrantRow: View {
 enum NectoBridgeWording {
     static func plain(for name: String) -> String {
         switch name {
-        case "necto.desktop.info": NectoL10n.text("Which version of Necto is running.")
+        case "necto.desktop.info": NectoL10n.text("Which version of Necto is running, and which installation it is.")
         case "necto.desktop.ticks": NectoL10n.text("A repeating tick from Necto, for plugins that need one.")
         case "necto.desktop.storage.get", "necto.desktop.storage.keys":
             NectoL10n.text("Reads settings it stored itself, in a space only it can read.")

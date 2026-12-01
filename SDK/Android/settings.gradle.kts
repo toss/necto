@@ -9,6 +9,13 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Maven Central rate limits hosted CI runners with 429 responses, so CI asks Google's
+        // mirror of it first. The mirror syncs about once a day, and what it does not have
+        // yet is still found on Maven Central after the mirror answers 404. Not for local
+        // builds: a mirror that cannot be reached fails the build instead of falling through.
+        if (System.getenv("CI") != null) {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -23,13 +30,16 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        if (System.getenv("CI") != null) {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
+        }
         mavenCentral()
     }
 }
 
 rootProject.name = "necto-android"
 
-include(":necto-core", ":necto-plugin-support", ":necto-events-plugin", ":necto-network-plugin", ":necto-performance-plugin", ":necto-okhttp-capture-plugin")
+include(":necto-core", ":necto-plugin-support", ":necto-events-plugin", ":necto-network-plugin", ":necto-performance-plugin", ":necto-okhttp-capture-plugin", ":necto-ktor-capture-plugin")
 
 // Build the platform-independent reporting plugins without an Android SDK.
 if (providers.gradleProperty("necto.skipAndroid").orNull != "true") {
@@ -41,6 +51,7 @@ mapOf(
     "necto-events-plugin" to "Events",
     "necto-network-plugin" to "Network",
     "necto-okhttp-capture-plugin" to "OkHttpCapture",
+    "necto-ktor-capture-plugin" to "KtorCapture",
     "necto-files-plugin" to "Files",
     "necto-performance-plugin" to "Performance",
     "necto-process-metric-plugin" to "ProcessMetric",

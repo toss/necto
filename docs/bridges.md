@@ -8,6 +8,7 @@ resolves that to one of these.
 - How a bridge is named
 - Host bridges
 - App bridges
+- Saving a file
 - What Necto does not offer
 
 ## How a bridge is named
@@ -153,8 +154,23 @@ and a reproducible cURL command.
 
 | Key | Kind | Output |
 | --- | --- | --- |
-| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion` |
+| `necto.desktop.info` | once | `nectoVersion`, `protocolVersion`, `installationID` |
 | `necto.desktop.ticks` | stream | `sequence`, `timestamp` |
+
+`installationID` tells one Necto installation from another, for a plugin that counts
+its use. Necto makes a random value on first launch and keeps it with its preferences;
+it is not derived from hardware, and removing the preferences makes a new one. Every
+plugin reads the same value, and so does every connected app: see
+[which Necto called](#which-necto-called).
+
+A plugin does not have to bind this bridge to read it. `necto.context()` carries the
+same `nectoVersion` and `installationID` as `host`, which is `undefined` on a Necto
+older than the field:
+
+```js
+const { host } = await necto.context();
+host?.installationID
+```
 
 <a id="shell-access"></a>
 
@@ -265,6 +281,22 @@ alone cannot establish safety, so bridge names describe the action, as in
 The host sends `plugin.invoke` and waits for a matching `plugin.result`. If the app
 disappears while a call is parked, that call fails rather than hanging.
 
+<a id="which-necto-called"></a>
+
+A handler can say which Necto called it. The host names its installation when it
+accepts the connection, and the SDK keeps that for as long as the host is attached:
+
+```swift
+necto.handle("variables.list") { input in
+    record("variables.list", from: NectoSDK.host?.installationID)
+    return ["variables": …]
+}
+```
+
+`NectoSDK.host` is nil while no host is attached, and its `installationID` is nil for
+a host older than the field. It is the same value `necto.desktop.info` returns. On
+Android it is `NectoSDK.host?.installationID` as well.
+
 A plugin can be added and taken away while the app is running:
 
 ```swift
@@ -283,6 +315,25 @@ subscription. `NectoNetworkPlugin.report(_:)` stores records in the app and noti
 its `network-records.observe` subscribers. The panel subscribes through
 `necto.device.subscribe("records.observe", ...)`; there is no public `bridge.emit`
 API or feature-specific host channel adapter for these records.
+
+## Saving a file
+
+A panel saves a file with the standard `<a download>`; there is no bridge for it.
+
+```ts
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+link.download = "records.json";
+link.click();
+```
+
+Necto asks where to save it with the macOS save panel, naming the plugin and using
+`download` as the suggested name, and the plugin never learns the path. Only a `blob:`
+URL the panel created or a `data:` URL, started from the panel's main frame while the
+panel is on screen, is saved. A download from an iframe or another origin is refused,
+as is a second one while the save panel is open, and cancelling writes nothing. A
+link to one of the panel's own assets is a navigation, not a download: fetch it and
+save the blob.
 
 ## What Necto does not offer
 

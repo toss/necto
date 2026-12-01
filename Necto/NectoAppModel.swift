@@ -18,6 +18,12 @@ final class NectoAppModel {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     ) ?? NectoSemanticVersion(major: 0, minor: 0, patch: 0)
 
+    /// What plugins and connected apps are told about this Necto.
+    static let host = NectoHostInfo(
+        nectoVersion: nectoVersion.description,
+        installationID: NectoInstallationID.current()
+    )
+
     private(set) var plugins: [NectoInstalledPlugin] = [] {
         didSet {
             refreshBackgroundPanels()
@@ -161,13 +167,14 @@ final class NectoAppModel {
 
     private static let targetHandles = NectoTargetHandles()
 
-    let registry = NectoPluginRegistry(targetHandles: NectoAppModel.targetHandles)
+    let registry = NectoPluginRegistry(targetHandles: NectoAppModel.targetHandles, host: NectoAppModel.host)
 
     /// The Android SDK folder chosen in Settings. Empty finds the SDK automatically.
     static let androidSDKKey = "androidSDKPath"
 
     private let connections = NectoConnectionCenter(
-        androidSDK: UserDefaults.standard.string(forKey: NectoAppModel.androidSDKKey)
+        androidSDK: UserDefaults.standard.string(forKey: NectoAppModel.androidSDKKey),
+        installationID: NectoAppModel.host.installationID
     )
     /// The last SDK change, so edits typed one after another arrive in order.
     private var androidSDKChange: Task<Void, Never>?
@@ -857,7 +864,10 @@ final class NectoAppModel {
             await registry.registerHostProvider(NectoNotificationProvider(action: action))
         }
         await registry.registerHostProvider(NectoBackgroundProvider())
-        await registry.registerHostProvider(NectoHostInfoProvider(nectoVersion: Self.nectoVersion))
+        await registry.registerHostProvider(NectoHostInfoProvider(
+            nectoVersion: Self.nectoVersion,
+            installationID: Self.host.installationID
+        ))
         await registry.registerHostProvider(NectoFileSaveProvider())
         await registry.registerHostProvider(NectoFileRevealProvider())
         await registry.registerHostProvider(NectoHostTicksProvider())

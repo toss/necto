@@ -40,7 +40,17 @@ export interface NectoTargetInfo {
   appName?: string;
 }
 
-/** Identity, available operations and the selected target for the running plugin. */
+/** The Necto the plugin is running in. */
+export interface NectoHostInfo {
+  nectoVersion: string;
+  /**
+   * Tells one Necto installation from another. A random value that installation made
+   * for itself, never a hardware identifier.
+   */
+  installationID: string;
+}
+
+/** Identity, available operations, the selected target and the host for the running plugin. */
 export interface NectoPluginContext {
   protocolVersion: 1;
   pluginID: string;
@@ -49,6 +59,8 @@ export interface NectoPluginContext {
   operations: NectoAvailableOperation[];
   /** Absent when the user has not selected a connected app. */
   target?: NectoTargetInfo;
+  /** Absent from a Necto older than this field. */
+  host?: NectoHostInfo;
 }
 
 export type NectoBridgeErrorCode =

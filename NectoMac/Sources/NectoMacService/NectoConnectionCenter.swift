@@ -57,6 +57,7 @@ public actor NectoConnectionCenter {
 
     private let port: UInt16
     private let probeInterval: Duration
+    private let installationID: String?
     private var adb: (any NectoADB)?
     /// The adb file behind ``adb``, so choosing the same SDK again changes nothing.
     private var adbExecutable: String?
@@ -76,15 +77,19 @@ public actor NectoConnectionCenter {
     private var observers: [UUID: AsyncStream<[NectoConnectedApp]>.Continuation] = [:]
 
     /// [androidSDK] is an SDK folder chosen in Settings; nil or empty finds one itself.
+    /// [installationID] is told to every app that connects, so its plugins can say
+    /// which Necto called them.
     public init(
         port: UInt16 = NectoTransportDefaults.devicePort,
         probeInterval: Duration = .seconds(2),
-        androidSDK: String? = nil
+        androidSDK: String? = nil,
+        installationID: String? = nil
     ) {
         // Without the Android SDK there is no adb, and Android discovery stays off.
         let executable = NectoADBClient.locate(sdk: androidSDK)
         self.init(port: port, probeInterval: probeInterval, deviceEvents: NectoUSBHub.deviceEvents,
-                  adb: executable.map { NectoADBClient(executable: $0) }, adbExecutable: executable)
+                  adb: executable.map { NectoADBClient(executable: $0) }, adbExecutable: executable,
+                  installationID: installationID)
     }
 
     /// The adb that an SDK folder chosen in Settings, or none, leads to.
@@ -97,13 +102,15 @@ public actor NectoConnectionCenter {
         probeInterval: Duration,
         deviceEvents: @escaping @Sendable () -> AsyncThrowingStream<NectoUSBDeviceEvent, any Error>,
         adb: (any NectoADB)? = nil,
-        adbExecutable: String? = nil
+        adbExecutable: String? = nil,
+        installationID: String? = nil
     ) {
         self.port = port
         self.probeInterval = probeInterval
         self.deviceEvents = deviceEvents
         self.adb = adb
         self.adbExecutable = adbExecutable
+        self.installationID = installationID
     }
 
     public var connectedApps: [NectoConnectedApp] {
@@ -479,13 +486,13 @@ public actor NectoConnectionCenter {
         devicePort: UInt16? = nil,
         expectedAppBundleID: String? = nil
     ) async throws -> Task<Void, Never>? {
-        let (hello, ack) = try await session.handshake {
+        let (hello, ack) = try await session.handshake { [installationID] in
             let hello = try await session.receive(NectoHandshakeHello.self)
             if let expectedAppBundleID, hello.appBundleID != expectedAppBundleID {
                 session.close()
                 throw POSIXError(.EACCES)
             }
-            let ack = NectoHandshakeAck.evaluate(hello)
+            let ack = NectoHandshakeAck.evaluate(hello, hostInstallationID: installationID)
             try await session.send(ack)
             return (hello, ack)
         }

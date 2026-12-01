@@ -90,7 +90,8 @@ call, and anything not declared here is not connected by the runtime.
         "type": "object",
         "properties": {
           "nectoVersion": { "type": "string" },
-          "protocolVersion": { "type": "number" }
+          "protocolVersion": { "type": "number" },
+          "installationID": { "type": "string" }
         },
         "required": ["nectoVersion", "protocolVersion"],
         "additionalProperties": true
@@ -333,7 +334,8 @@ archives created in Finder.
 
 Before saving plugin files, Necto shows the approval sheet with the plugin's source
 and every bound bridge. Host-provided descriptions include
-"Which version of Necto is running" and "Which apps and devices are connected".
+"Which version of Necto is running, and which installation it is" and
+"Which apps and devices are connected".
 Approval installs the plugin; declining leaves no plugin files.
 See [plugin-manifest.md](plugin-manifest.md) for why approval covers all bindings
 without separate permission names.

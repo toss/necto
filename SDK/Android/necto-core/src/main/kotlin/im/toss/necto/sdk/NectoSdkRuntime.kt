@@ -50,6 +50,8 @@ internal class NectoSdkRuntime(
 
     /** Held for the life of the connection. */
     private var session: NectoMessageSession? = null
+    /** Belongs to [session]: set when one takes over, cleared when it goes. */
+    private var attachedHost: NectoHost? = null
     /** Sessions still saying hello. One takes over [session] once the host accepts it. */
     private val handshaking = HashSet<NectoMessageSession>()
     private val statusFlow = MutableStateFlow<NectoSDK.Status>(NectoSDK.Status.Stopped)
@@ -76,6 +78,8 @@ internal class NectoSdkRuntime(
     var identity: NectoAppIdentity = NectoJvmAppIdentity
 
     val status: StateFlow<NectoSDK.Status> = statusFlow.asStateFlow()
+
+    val host: NectoHost? get() = synchronized(lock) { attachedHost }
 
     val plugins: List<NectoPlugin> get() = synchronized(lock) { registered.toList() }
 
@@ -207,6 +211,7 @@ internal class NectoSdkRuntime(
             generation = null
             listener = null
             session = null
+            attachedHost = null
             stopRegistrationUpdatesLocked()
             val pending = requests.values.map { it.second }
             requests.clear()
@@ -279,6 +284,8 @@ internal class NectoSdkRuntime(
                 requests.clear()
                 stopRegistrationUpdatesLocked()
                 this.session = session
+                // Before the status, so whoever sees Connected can already read it.
+                attachedHost = NectoHost(ack.hostInstallationID)
                 previous
             }
             if (previous == null) {
@@ -555,6 +562,7 @@ internal class NectoSdkRuntime(
         val pending = synchronized(lock) {
             if (this.session !== session) return@synchronized null
             this.session = null
+            attachedHost = null
             stopRegistrationUpdatesLocked()
             setStatusLocked(listener?.let { NectoSDK.Status.Listening(it.endpoint) } ?: NectoSDK.Status.Stopped)
             requests.values.map { it.second }.also { requests.clear() }

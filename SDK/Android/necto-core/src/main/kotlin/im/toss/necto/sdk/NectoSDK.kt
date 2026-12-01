@@ -30,6 +30,13 @@ public object NectoSDK {
     /** The current connection state; collect it for later transitions. */
     public val status: StateFlow<Status> get() = runtime.status
 
+    /**
+     * The Necto this app is attached to, or null while none is. Set before [status] turns
+     * [Status.Connected] and cleared when that host goes away. A plugin reads it inside a
+     * handler to say which Necto called.
+     */
+    public val host: NectoHost? get() = runtime.host
+
     /** Who this app says it is in the handshake. Set before [start]. */
     public var identity: NectoAppIdentity
         get() = runtime.identity
@@ -67,3 +74,12 @@ public object NectoSDK {
     /** The wire protocol version this SDK speaks. */
     public val protocolVersion: Int get() = NectoProtocol.CURRENT_VERSION
 }
+
+/**
+ * The Necto on the other end of the connection.
+ *
+ * [installationID] tells one Necto installation from another. A random value that
+ * installation made for itself, never a hardware identifier. Null when the host is older
+ * than the field.
+ */
+public data class NectoHost(val installationID: String?)

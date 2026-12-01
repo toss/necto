@@ -122,7 +122,7 @@
 "The update download exceeded its size limit." = "업데이트 다운로드가 용량 제한을 초과했어요.";
 
 /* Bridge permission wording */
-"Which version of Necto is running." = "실행 중인 Necto 버전을 확인해요.";
+"Which version of Necto is running, and which installation it is." = "실행 중인 Necto의 버전과 설치 식별자를 확인해요.";
 "A repeating tick from Necto, for plugins that need one." = "Necto에서 주기적으로 신호를 받아요.";
 "Reads settings it stored itself, in a space only it can read." = "이 플러그인만 접근할 수 있는 공간에서 자체 설정을 읽어요.";
 "Stores its own settings, in a space only it can read." = "이 플러그인만 접근할 수 있는 공간에 자체 설정을 저장해요.";
@@ -250,3 +250,4 @@
 "A folder name cannot contain line breaks, tabs or control characters." = "폴더 이름에 줄바꿈, 탭 또는 제어 문자를 사용할 수 없어요.";
 "A folder with that name already exists here." = "이 위치에 같은 이름의 폴더가 있어요.";
 "Could not save the folder." = "폴더를 저장하지 못했어요.";
+"%@ wants to save a file." = "%@ 플러그인이 파일을 저장하려고 해요.";

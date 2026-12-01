@@ -152,6 +152,33 @@ describe("subscribe", () => {
   });
 });
 
+describe("context", () => {
+  const base = {
+    protocolVersion: 1,
+    pluginID: "hello",
+    pluginVersion: "1.0.0",
+    sourceIdentity: "builtin",
+    operations: [],
+  };
+
+  it("carries the host the plugin runs in", async () => {
+    const host = { nectoVersion: "1.2.3", installationID: "installation" };
+    installHost(() => ({ ok: true, value: { ...base, host } }));
+    const bridge = await loadBridge();
+
+    expect((await bridge.necto.context()).host).toEqual(host);
+  });
+
+  it("reads a context from a Necto older than the host field", async () => {
+    installHost(() => ({ ok: true, value: base }));
+    const bridge = await loadBridge();
+
+    const context = await bridge.necto.context();
+    expect(context.pluginID).toBe("hello");
+    expect(context.host?.installationID).toBeUndefined();
+  });
+});
+
 describe("isOperationAvailable", () => {
   it("reads availability from a context snapshot", async () => {
     const bridge = await loadBridge();

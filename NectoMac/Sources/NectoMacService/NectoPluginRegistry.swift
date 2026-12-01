@@ -77,9 +77,12 @@ public actor NectoPluginRegistry {
     /// Shared with the target bridges, so a handle issued here is the same one a
     /// plugin may pass back to `necto.targets.*`.
     public let targetHandles: NectoTargetHandles
+    private let host: NectoHostInfo?
 
-    public init(targetHandles: NectoTargetHandles = NectoTargetHandles()) {
+    /// [host] is what every plugin's context says about the Necto it runs in.
+    public init(targetHandles: NectoTargetHandles = NectoTargetHandles(), host: NectoHostInfo? = nil) {
         self.targetHandles = targetHandles
+        self.host = host
     }
 
     deinit {
@@ -254,7 +257,8 @@ public actor NectoPluginRegistry {
             pluginVersion: plugin.manifest.version,
             sourceIdentity: plugin.principal.sourceIdentity,
             operations: operations,
-            target: info
+            target: info,
+            host: host
         )
     }
 
