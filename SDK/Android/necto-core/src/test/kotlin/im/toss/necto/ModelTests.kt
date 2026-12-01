@@ -114,6 +114,11 @@ class ModelTests {
         )
         val ack = NectoHandshakeAck.fromJson(NectoJsonValue.parse("""{"accepted":true,"hostProtocolVersion":1}"""))
         assertTrue(ack.accepted)
+        // A host older than the installation ID still answers; it just says nothing about it.
+        assertNull(ack.hostInstallationID)
+        val told = NectoHandshakeAck.evaluate(hello, hostInstallationID = "installation")
+        assertEquals("installation", NectoHandshakeAck.fromJson(told.toJson()).hostInstallationID)
+        assertNull(NectoHandshakeAck.evaluate(hello.copy(appBundleID = ""), hostInstallationID = "installation").hostInstallationID)
 
         val invocation = NectoPluginInvocation.fromJson(
             NectoJsonValue.parse("""{"requestID":"r1","name":"necto.device.x","version":1,"kind":"stream","input":{}}"""),

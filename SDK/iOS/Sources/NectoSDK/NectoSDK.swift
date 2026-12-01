@@ -33,6 +33,12 @@ public enum NectoSDK {
     /// The current connection state followed by later transitions.
     public static var statusUpdates: AsyncStream<Status> { runtime.statusUpdates() }
 
+    /// The Necto this app is attached to, or nil while none is.
+    ///
+    /// Set before `status` turns `.connected` and cleared when that host goes away. A
+    /// plugin reads it inside a handler to say which Necto called.
+    public static var host: NectoHost? { runtime.host }
+
     /// Adds a plugin, at any point. One added while a host is attached joins that
     /// session rather than waiting for the next one. Duplicate IDs assert in debug
     /// and are rejected in every build. Unregister first to intentionally replace one.
@@ -61,4 +67,12 @@ public enum NectoSDK {
     public static var protocolVersion: Int { NectoProtocol.currentVersion }
 
     private static let runtime = NectoSDKRuntime()
+}
+
+/// The Necto on the other end of the connection.
+public struct NectoHost: Sendable, Equatable {
+    /// Tells one Necto installation from another. A random value that installation
+    /// made for itself, never a hardware identifier. Nil when the host is older than
+    /// this field.
+    public let installationID: String?
 }

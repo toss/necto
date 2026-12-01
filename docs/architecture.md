@@ -92,7 +92,8 @@ that the Mac reaches through `adb forward`.
 
 The app also speaks first: it sends the handshake hello because it is the side that
 knows its own identity. The Mac assigns the device id, since an app cannot know a
-stable one for itself.
+stable one for itself. The Mac's answer names its own installation, which is how a
+plugin in the app learns [which Necto called](bridges.md#which-necto-called).
 
 A hello with a different protocol version is rejected. Necto does not negotiate
 protocol versions.

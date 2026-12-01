@@ -46,6 +46,24 @@ private func makeHello(
     #expect(ack.rejection == .missingAppIdentity)
 }
 
+@Test func tellsAnAcceptedAppWhichInstallationAnswered() {
+    let accepted = NectoHandshakeAck.evaluate(makeHello(), hostInstallationID: "installation")
+    let refused = NectoHandshakeAck.evaluate(makeHello(appBundleID: ""), hostInstallationID: "installation")
+
+    #expect(accepted.hostInstallationID == "installation")
+    #expect(refused.hostInstallationID == nil)
+}
+
+@Test func readsAnAckFromAHostOlderThanTheInstallationID() throws {
+    let ack = try JSONDecoder().decode(
+        NectoHandshakeAck.self,
+        from: Data(#"{"accepted":true,"hostProtocolVersion":1}"#.utf8)
+    )
+
+    #expect(ack.accepted)
+    #expect(ack.hostInstallationID == nil)
+}
+
 @Test func roundTripsThroughJSON() throws {
     let hello = makeHello()
     let decoded = try JSONDecoder().decode(

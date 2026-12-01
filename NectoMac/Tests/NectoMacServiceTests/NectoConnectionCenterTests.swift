@@ -103,6 +103,7 @@ struct NectoHostConnectionLifecycleTests {
         let app: NectoMessageSession
         let reader: Task<Void, Never>
         let target: NectoTarget
+        let ack: NectoHandshakeAck
     }
 
     private func connect(
@@ -119,15 +120,17 @@ struct NectoHostConnectionLifecycleTests {
             try await center.accept(session: host, deviceID: "simulator", connection: .simulator, usbDeviceID: nil)
         }
         do {
-            try await app.handshake(timeout: .seconds(3)) {
+            let ack = try await app.handshake(timeout: .seconds(3)) {
                 try await app.send(NectoHandshakeHello(
                     appBundleID: bundleID, appName: "Lifecycle test", appVersion: version,
                     deviceName: "Test simulator", sdkVersion: "0.4.2", simulatorID: simulatorID
                 ))
-                #expect(try await app.receive(NectoHandshakeAck.self).accepted)
+                return try await app.receive(NectoHandshakeAck.self)
             }
+            #expect(ack.accepted)
             let reader = try #require(try await accepting.value)
-            return Peer(app: app, reader: reader, target: NectoTarget(deviceID: simulatorID, appBundleID: bundleID))
+            return Peer(app: app, reader: reader, target: NectoTarget(deviceID: simulatorID, appBundleID: bundleID),
+                        ack: ack)
         } catch {
             app.close()
             host.close()
@@ -162,6 +165,16 @@ struct NectoHostConnectionLifecycleTests {
         await center.stop()
         await replacement.reader.value
         #expect(await center.connectedApps.isEmpty)
+    }
+
+    @Test("an accepted app is told which installation answered")
+    func installationID() async throws {
+        let center = NectoConnectionCenter(installationID: "installation")
+        let peer = try await connect(center)
+        defer { peer.app.close() }
+        #expect(peer.ack.hostInstallationID == "installation")
+        await center.stop()
+        await peer.reader.value
     }
 
     @Test("stop closes readers and a fresh session can reconnect")

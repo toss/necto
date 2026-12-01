@@ -96,11 +96,18 @@ public data class NectoHandshakeHello(
     }
 }
 
-/** The host's answer to a hello. */
+/**
+ * The host's answer to a hello.
+ *
+ * [hostInstallationID] says which Necto installation answered: a random value that
+ * installation made for itself, not a hardware identifier. Absent from a refusal, and
+ * from a host older than the field.
+ */
 public data class NectoHandshakeAck(
     val accepted: Boolean,
     val rejection: Rejection? = null,
     val hostProtocolVersion: Int = NectoProtocol.CURRENT_VERSION,
+    val hostInstallationID: String? = null,
 ) {
     public enum class Rejection(public val rawValue: String) {
         UNSUPPORTED_PROTOCOL_VERSION("unsupportedProtocolVersion"),
@@ -115,6 +122,7 @@ public data class NectoHandshakeAck(
         val fields = linkedMapOf("accepted" to jsonOf(accepted))
         fields.putIfNotNull("rejection", rejection?.let { jsonOf(it.rawValue) })
         fields["hostProtocolVersion"] = jsonOf(hostProtocolVersion)
+        fields.putIfNotNull("hostInstallationID", hostInstallationID?.let(::jsonOf))
         return jsonObject(fields)
     }
 
@@ -123,15 +131,16 @@ public data class NectoHandshakeAck(
             accepted = json.requireBool("accepted"),
             rejection = Rejection.of(json.optional("rejection")?.stringValue),
             hostProtocolVersion = json.requireInt("hostProtocolVersion"),
+            hostInstallationID = json.optional("hostInstallationID")?.stringValue,
         )
 
         /** Decides whether a hello can start a session. A version mismatch is refused. */
-        public fun evaluate(hello: NectoHandshakeHello): NectoHandshakeAck = when {
+        public fun evaluate(hello: NectoHandshakeHello, hostInstallationID: String? = null): NectoHandshakeAck = when {
             !NectoProtocol.isSupported(hello.protocolVersion) ->
                 NectoHandshakeAck(accepted = false, rejection = Rejection.UNSUPPORTED_PROTOCOL_VERSION)
             hello.appBundleID.isEmpty() ->
                 NectoHandshakeAck(accepted = false, rejection = Rejection.MISSING_APP_IDENTITY)
-            else -> NectoHandshakeAck(accepted = true)
+            else -> NectoHandshakeAck(accepted = true, hostInstallationID = hostInstallationID)
         }
     }
 }

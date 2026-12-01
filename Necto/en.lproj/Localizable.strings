@@ -122,7 +122,7 @@
 "The update download exceeded its size limit." = "The update download exceeded its size limit.";
 
 /* Bridge permission wording */
-"Which version of Necto is running." = "Which version of Necto is running.";
+"Which version of Necto is running, and which installation it is." = "Which version of Necto is running, and which installation it is.";
 "A repeating tick from Necto, for plugins that need one." = "A repeating tick from Necto, for plugins that need one.";
 "Reads settings it stored itself, in a space only it can read." = "Reads settings it stored itself, in a space only it can read.";
 "Stores its own settings, in a space only it can read." = "Stores its own settings, in a space only it can read.";

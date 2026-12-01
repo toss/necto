@@ -38,6 +38,9 @@
           },
           "protocolVersion": {
             "type": "number"
+          },
+          "installationID": {
+            "type": "string"
           }
         },
         "required": [

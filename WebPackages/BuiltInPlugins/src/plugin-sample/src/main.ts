@@ -16,6 +16,8 @@ for (const element of document.querySelectorAll<HTMLElement>("[data-i18n]")) {
 interface HostInfo {
   nectoVersion: string;
   protocolVersion: number;
+  /** Absent from a Necto older than the field. */
+  installationID?: string;
 }
 
 interface Tick {
@@ -102,6 +104,7 @@ async function runInfo(): Promise<void> {
     pairs("info", [
       ["nectoVersion", info.nectoVersion],
       ["protocolVersion", info.protocolVersion],
+      ["installationID", info.installationID ?? "—"],
     ]);
   } catch (error) {
     status("info-status", "danger", t("failed"));

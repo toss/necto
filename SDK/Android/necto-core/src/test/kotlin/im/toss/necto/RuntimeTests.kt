@@ -22,6 +22,7 @@ import im.toss.necto.plugins.NectoEventsPlugin
 import im.toss.necto.plugins.NectoNetworkPlugin
 import im.toss.necto.plugins.NectoNetworkRecord
 import im.toss.necto.sdk.NectoAppIdentity
+import im.toss.necto.sdk.NectoHost
 import im.toss.necto.sdk.NectoPlugin
 import im.toss.necto.sdk.NectoRegistrar
 import im.toss.necto.sdk.NectoSDK
@@ -41,6 +42,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RuntimeTests {
@@ -93,9 +95,9 @@ class RuntimeTests {
         /** The app's messages may be as large as it likes to send; the host reads them all. */
         suspend fun receive(): NectoJsonValue = session.receiveJson(NectoMessageSession.MAXIMUM_MESSAGE_BYTES)
 
-        suspend fun handshake() {
+        suspend fun handshake(installationID: String? = null) {
             hello = NectoHandshakeHello.fromJson(receive())
-            session.send(NectoHandshakeAck.evaluate(hello).toJson())
+            session.send(NectoHandshakeAck.evaluate(hello, installationID).toJson())
         }
 
         suspend fun next(): NectoEnvelope {
@@ -168,9 +170,12 @@ class RuntimeTests {
         return listening.endpoint.also { endpoint = it }
     }
 
-    private suspend fun connect(frameTimeoutMillis: Long = NectoMessageSession.FRAME_TIMEOUT_MS): FakeHost {
+    private suspend fun connect(
+        frameTimeoutMillis: Long = NectoMessageSession.FRAME_TIMEOUT_MS,
+        installationID: String? = null,
+    ): FakeHost {
         val host = FakeHost(listen(frameTimeoutMillis))
-        host.handshake()
+        host.handshake(installationID)
         runtime.status.first { it is NectoSDK.Status.Connected }
         return host
     }
@@ -341,6 +346,25 @@ class RuntimeTests {
             val second = FakeHost(listening.endpoint)
             second.handshake()
             runtime.status.first { it is NectoSDK.Status.Connected }
+        }
+    }
+
+    @Test
+    fun theHostIsKnownWhileAttachedAndForgottenOnceItLeaves() = runBlocking<Unit> {
+        withTimeout(10_000) {
+            assertNull(runtime.host)
+            val host = connect(installationID = "installation")
+            assertEquals(NectoHost("installation"), runtime.host)
+            host.session.close()
+            runtime.status.first { it is NectoSDK.Status.Listening }
+            assertNull(runtime.host)
+
+            // A host older than the field still attaches; it just cannot be told apart.
+            val listening = runtime.status.value as NectoSDK.Status.Listening
+            val older = FakeHost(listening.endpoint)
+            older.handshake()
+            runtime.status.first { it is NectoSDK.Status.Connected }
+            assertEquals(NectoHost(null), runtime.host)
         }
     }
 
