@@ -120,7 +120,17 @@ struct NectoHTTPRequestProviderTests {
         ("example.com", "https", "localhost", false),
         ("example.com", "https", "127.0.0.1", false),
         ("example.com", "https", "[::1]", false),
+        ("example.com", "https", "127.0.0.2", false),
+        ("example.com", "https", "127.1", false),
+        ("example.com", "https", "2130706433", false),
+        ("example.com", "https", "0.0.0.0", false),
+        ("example.com", "https", "[::ffff:127.0.0.1]", false),
+        ("example.com", "https", "[::]", false),
+        ("example.com", "https", "localhost.", false),
+        ("example.com", "https", "app.localhost", false),
         ("example.com", "https", "example.org", true),
+        ("example.com", "https", "128.0.0.1", true),
+        ("example.com", "https", "[2001:db8::1]", true),
         ("localhost", "http", "127.0.0.1", true),
     ])
     func redirectsReachThisMacOnlyFromThisMac(sourceHost: String, scheme: String, host: String, allowed: Bool) async throws {

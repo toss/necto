@@ -193,8 +193,27 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         }
     }
 
+    /// Every spelling that reaches this Mac, wider than the HTTP allow-list so that a
+    /// redirect cannot slip in as `127.0.0.2`, `0.0.0.0`, `2130706433` or `localhost.`.
     fileprivate static func isOnThisMac(_ url: URL) -> Bool {
-        url.host.map { loopbackHosts.contains($0.lowercased()) } ?? false
+        guard var host = url.host?.lowercased() else { return false }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host == "localhost" || host.hasSuffix(".localhost") { return true }
+        // inet_aton reads the legacy forms the resolver accepts, such as 127.1.
+        var ipv4 = in_addr()
+        if inet_aton(host, &ipv4) != 0 {
+            return isOnThisMac(ipv4: UInt32(bigEndian: ipv4.s_addr))
+        }
+        var ipv6 = in6_addr()
+        guard inet_pton(AF_INET6, host, &ipv6) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: ipv6) { Array($0) }
+        if bytes[..<15].allSatisfy({ $0 == 0 }) { return bytes[15] <= 1 }
+        guard bytes[..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff else { return false }
+        return isOnThisMac(ipv4: bytes[12...].reduce(0) { $0 << 8 | UInt32($1) })
+    }
+
+    private static func isOnThisMac(ipv4 address: UInt32) -> Bool {
+        address >> 24 == 127 || address == 0
     }
 
     private static func isValidHTTPToken(_ value: String) -> Bool {
