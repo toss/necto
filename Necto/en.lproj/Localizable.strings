@@ -207,7 +207,7 @@
 "The release of %@ carries no plugin archive." = "The release of %@ carries no plugin archive.";
 "Runs Bash commands on this Mac, subject to the Shell Access policy in Settings." = "Runs Bash commands on this Mac, subject to the Shell Access policy in Settings.";
 "Asks you to add exact Bash commands to this plugin's approved list." = "Asks you to add exact Bash commands to this plugin's approved list.";
-"Sends HTTPS requests from this Mac, and HTTP requests to servers running on it." = "Sends HTTPS requests from this Mac, and HTTP requests to servers running on it.";
+"Sends HTTPS requests to any server this Mac can reach and reads the responses, and HTTP requests to servers running on this Mac." = "Sends HTTPS requests to any server this Mac can reach and reads the responses, and HTTP requests to servers running on this Mac.";
 "GitHub answered %@ and would not say more." = "GitHub answered %@ and would not say more.";
 "This holds several plugins (%@). Install them one at a time, or give Necto the repository they were published from." = "This holds several plugins (%@). Install them one at a time, or give Necto the repository they were published from.";
 "Updates" = "Updates";
