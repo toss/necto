@@ -54,6 +54,102 @@ Mac 앱이 제공해요. 따로 언급하지 않았다면 앱 연결 여부와 �
 예를 들어 `NectoNetworkPlugin`은 자신의 계약을 선언하고 앱의 레코드로 응답해요.
 호스트 브리지에는 이 플러그인 이름에 의존하는 코드가 없어요.
 
+### HTTP — `necto.desktop.http.request`
+
+버전 1, `once`예요. Mac에서 `URLSession`으로 HTTP 요청을 보내므로 서버가 플러그인
+WebView의 출처를 CORS로 허용하지 않아도 돼요. 매니페스트에 바인딩하고
+`necto.desktop.send(...)`로 플러그인의 오퍼레이션 id를 호출하세요. 데스크톱 설치
+승인이 이 바인딩까지 포함하며 요청마다 따로 묻지 않아요.
+
+| 방향 | 필드 | 의미 |
+| --- | --- | --- |
+| 입력 | `url` | 필수 절대 URL. 모든 호스트의 HTTPS, 또는 이 Mac의 HTTP |
+| 입력 | `method` | 필수 HTTP 메서드. 예: `GET`, `POST` |
+| 입력 | `headers?` | 헤더 이름과 문자열 값의 객체. 대소문자와 관계없이 이름마다 한 번만 |
+| 입력 | `bodyBase64?` | Base64로 인코딩한 요청 바이트. 본문이 없으면 생략 |
+| 출력 | `status` | 최종 HTTP 상태 코드 |
+| 출력 | `ok` | `status`가 200–299 범위인지 여부 |
+| 출력 | `headers` | 응답 헤더. 이름은 소문자 |
+| 출력 | `bodyBase64` | Base64로 인코딩한 응답 바이트. 본문이 없으면 `""` |
+
+Base64는 바이트가 JSON 브리지를 지나는 방식일 뿐이고 서버는 디코딩된 바이트를
+받아요. 콘텐츠 타입, 인코딩, 인증 헤더는 플러그인이 정해요. `Host`,
+`Content-Length`처럼 `URLSession`이 직접 관리하는 헤더는 무시될 수 있어요.
+
+일반 HTTP는 `localhost`, `127.0.0.1`, `[::1]`에만 허용해서 플러그인이 Mac에서 실행
+중인 목 서버나 개발 서버에 접근할 수 있게 해요. 그 밖의 HTTP URL은
+`INVALID_INPUT`으로 거부하며 암호화되지 않은 요청이 Mac 밖으로 나가지 않아요.
+
+리다이렉트는 새 URL이 같은 규칙을 만족할 때 따라가요. Mac으로의 리다이렉트는
+scheme과 관계없이 Mac에 있는 서버만 보낼 수 있어요. 그 밖의 리다이렉트는
+`PROVIDER_FAILED`로 실패해요. 다른 출처로 리다이렉트하면 같은 호스트라도 scheme이나
+포트가 다르면 `Authorization`과 `Cookie`를 빼요. 최종 응답은 상태와 관계없이
+반환하며 브리지가 재시도하거나 상태의 의미를 판단하지 않아요.
+
+잘못된 입력은 `INVALID_INPUT`을 반환해요. 연결과 TLS 실패는 Foundation의
+`URLError.Code` 값을 담은 `details.urlErrorCode`와 함께 `PROVIDER_FAILED`를
+반환하며 오류 정보에 URL, 헤더, 본문은 담지 않아요. 매니페스트의 `timeoutMs`는
+리다이렉트와 응답 본문을 포함한 요청 전체에 적용되고 `TIMEOUT`을 반환해요.
+서버가 60초 동안 아무것도 보내지 않아도 `timeoutMs`가 `0`이든 아니든 `TIMEOUT`을
+반환해요. 취소나 페이지 정리는 요청을 멈추지만 서버가 이미 받은 것을 되돌리지는
+못해요.
+
+요청은 캐시, 저장된 인증 정보, 쿠키 저장소가 없는 하나의 임시 세션을 함께 써요.
+응답의 `Set-Cookie`는 헤더로 반환하고 보관하지 않아요. 본문은 메모리에 담기므로
+16 MiB를 넘는 응답 본문은 `details.maximumBytes`와 함께 `PROVIDER_FAILED`로
+실패하며, 한도를 넘는 즉시 요청을 멈춰요.
+
+데스크톱 플러그인만 요청을 보낼 수 있어요. 이 브리지를 바인딩한 디바이스 플러그인은
+`PERMISSION_DENIED`를 받아요. Mac에 있는 사람이 승인하지 않은 요청이 Mac의
+네트워크에서 나가게 되기 때문이에요.
+
+예를 들어 오퍼레이션을 이렇게 선언해요.
+
+```json
+{
+  "id": "api.request",
+  "title": "Call the API",
+  "description": "Send a request to the service this plugin works with",
+  "kind": "once",
+  "binding": { "name": "necto.desktop.http.request", "version": 1 },
+  "inputSchema": {
+    "type": "object",
+    "required": ["url", "method"],
+    "properties": {
+      "url": { "type": "string" },
+      "method": { "type": "string", "enum": ["GET", "POST"] },
+      "headers": { "type": "object" },
+      "bodyBase64": { "type": "string" }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "required": ["status", "ok", "headers", "bodyBase64"]
+  },
+  "timeoutMs": 30000
+}
+```
+
+그리고 호출 앞뒤로 JSON을 인코딩하고 디코딩해요.
+
+```ts
+const toBase64 = (text: string) =>
+  btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
+const fromBase64 = (base64: string) =>
+  new TextDecoder().decode(Uint8Array.from(atob(base64), char => char.charCodeAt(0)));
+
+const response = await necto.desktop.send("api.request", {
+  url: "https://api.example.com/items",
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  bodyBase64: toBase64(JSON.stringify({ name: "example" })),
+});
+if (response.ok) {
+  const item = JSON.parse(fromBase64(response.bodyBase64));
+}
+```
+
 ### 스토리지 — `necto.desktop.storage.*`
 
 플러그인 주체(principal)별로, 그리고 선택된 타깃이 있으면 타깃별로도
