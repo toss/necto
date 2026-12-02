@@ -44,25 +44,25 @@ struct NectoPluginSidebarSectionTests {
         #expect(aAfterB.pluginIDs == ["c", "b", "a"])
     }
 
-    @Test("Native root indices include each folder once even when expanded")
+    @Test("Native indices count an expanded folder's plugins as rows of their own")
     func insertAfterExpandedFolder() throws {
         let folder = Folder(name: "Tools", pluginIDs: ["tool", "child"])
         let unavailable = Folder(name: "Unavailable", pluginIDs: ["missing"])
         var section = try Section(items: [.plugin("a"), .folder(folder), .plugin("disabled"), .folder(unavailable)])
-        let roots = try #require(section.visibleSiblings(
-            activePluginIDs: ["a", "child", "tool"], disabledPluginIDs: ["disabled"]
-        )[nil])
-        #expect(roots.map(\.id) == [.plugin("a"), .folder(folder.id), .plugin("disabled"), .folder(unavailable.id)])
+        let rows = section.visibleRows(activePluginIDs: ["a", "child", "tool"], disabledPluginIDs: ["disabled"])
+        #expect(rows.map(\.id) == [
+            .plugin("a"), .folder(folder.id), .plugin("tool"), .plugin("child"), .plugin("disabled"), .folder(unavailable.id),
+        ])
 
-        #expect(Section.insertion(from: [1], to: 2, in: roots) == nil)
-        #expect(Section.insertion(from: [0], to: 3, in: roots)?.anchor.id == .plugin("disabled"))
-        #expect(Section.insertion(from: [0], to: 4, in: roots)?.anchor.id == .folder(unavailable.id))
-        #expect(Section.insertion(from: [3], to: 0, in: roots)?.source.id == .folder(unavailable.id))
-        #expect(Section.insertion(from: [0, 1], to: 2, in: roots) == nil)
-        #expect(Section.insertion(from: [4], to: 0, in: roots) == nil)
-        #expect(Section.insertion(from: [0], to: 5, in: roots) == nil)
+        #expect(Section.insertion(from: [1], to: 2, in: rows) == nil)
+        #expect(Section.insertion(from: [0], to: 5, in: rows)?.anchor.id == .plugin("disabled"))
+        #expect(Section.insertion(from: [0], to: 6, in: rows)?.anchor.id == .folder(unavailable.id))
+        #expect(Section.insertion(from: [5], to: 0, in: rows)?.source.id == .folder(unavailable.id))
+        #expect(Section.insertion(from: [0, 1], to: 2, in: rows) == nil)
+        #expect(Section.insertion(from: [6], to: 0, in: rows) == nil)
+        #expect(Section.insertion(from: [0], to: 7, in: rows) == nil)
 
-        let move = try #require(Section.insertion(from: [0], to: 2, in: roots))
+        let move = try #require(Section.insertion(from: [0], to: 4, in: rows))
         #expect(try section.reorder(
             move.source.id, relativeTo: move.anchor.id, position: move.position, in: move.source.parentID
         ))
