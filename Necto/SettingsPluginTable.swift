@@ -11,6 +11,10 @@ struct PluginTable: View {
     let scale: CGFloat
 
     var body: some View {
+        let plugins = model.plugins.sorted { first, second in
+            NectoPluginLibrary.isOrderedByNameAndID(first.manifest, before: second.manifest)
+        }
+
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("On").frame(width: 34, alignment: .leading)
@@ -26,11 +30,11 @@ struct PluginTable: View {
                 Rectangle().fill(NectoTheme.border).frame(height: 1)
             }
 
-            ForEach(model.plugins) { plugin in
+            ForEach(plugins) { plugin in
                 PluginRow(plugin: plugin, model: model, scale: scale)
             }
 
-            if model.plugins.isEmpty {
+            if plugins.isEmpty {
                 Text("Nothing installed yet.")
                     .font(.necto(.label, scale: scale))
                     .foregroundStyle(NectoTheme.textTertiary)
@@ -49,7 +53,7 @@ private struct PluginRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            NectoSwitch(isOn: isEnabled) { model.setPlugin(plugin.id, enabled: $0) }
+            NectoSwitch(isOn: isEnabled) { model.setPlugin(plugin, enabled: $0) }
                 .frame(width: 34, alignment: .leading)
                 .accessibilityLabel(NectoL10n.format("Enable %@", plugin.manifest.name))
 
