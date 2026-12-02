@@ -81,7 +81,7 @@ struct Sidebar: AsyncParsableCommand {
         }
 
         struct Delete: AsyncParsableCommand {
-            static let configuration = CommandConfiguration(abstract: "Delete a folder and move its plugins to its former position.")
+            static let configuration = CommandConfiguration(abstract: "Delete a folder and move its plugins to the top of the root plugins.")
             @Argument(help: "The folder UUID from sidebar list.", transform: Sidebar.folderUUID) var folderID: UUID
             @OptionGroup var options: Options
 
@@ -106,8 +106,10 @@ struct Sidebar: AsyncParsableCommand {
     struct Move: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Move or reorder one sidebar item.",
-            discussion: "Plugins can move into a folder or to the section root. Folders can only move at the root. "
-                + "With no anchor, insert first in the destination folder or last at the root. "
+            discussion: "Plugins can move into a folder or to the section root. Folders can only move at the root, "
+                + "where they always stay above the plugins. "
+                + "With no anchor, a plugin goes first in the destination folder or last at the root, "
+                + "and a folder goes after the other folders. "
                 + "An anchor selects its own parent unless --parent is specified, in which case they must agree."
         )
         @Argument(help: "Item from sidebar list, as plugin:<id> or folder:<uuid>.",

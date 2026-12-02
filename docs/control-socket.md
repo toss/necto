@@ -164,8 +164,12 @@ root items. Listing leaves those positions unsaved. The Device catalog includes
 plugins from all currently connected apps. Saved items can be moved while their
 apps are disconnected.
 
-Without an anchor, move inserts first in the destination folder, or last at the
-section root when `--parent` is omitted. An anchor infers its own parent. If you
+Folders always come before the plugins at the section root, in every app. A move
+that would put a plugin above a folder, or a folder below a plugin, fails.
+
+Without an anchor, move inserts a plugin first in the destination folder, or last at
+the section root when `--parent` is omitted. A folder without an anchor goes after
+the other folders. An anchor infers its own parent. If you
 also supply `--parent`, it must match the anchor's parent. Use either `--before`
 or `--after`. When moving several items to the first slot, issue the commands in
 reverse order to produce the desired order, or place each item relative to an
@@ -176,7 +180,7 @@ Folder creation assigns an available name by adding a numeric suffix when needed
 Folders are created and reordered at the section root. Only plugins can move
 into a folder. Renaming to a folder name already used in the section fails.
 Renaming to the current name succeeds with `changed: false`. Deleting a folder
-moves its plugins to its former position in order. CLI edits preserve existing
+moves its plugins, in order, to the top of the root plugins. CLI edits preserve existing
 collapse states and window selection. New folders start expanded.
 The commands edit the saved arrangement only.
 
