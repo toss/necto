@@ -195,6 +195,28 @@ struct NectoHTTPRequestProviderTests {
         #expect(error?.code == .invalidInput)
     }
 
+    @Test(arguments: [
+        (["Content-Length": "9"], 9, false),
+        ([:], 9, false),
+        ([:], 8, true),
+    ])
+    func refusesResponsesOverTheSizeLimit(headers: [String: String], size: Int, allowed: Bool) async throws {
+        let body = Data(repeating: 0x61, count: size)
+        let fixture = HTTPSFixture(.reply(200, headers: headers, body: body))
+        defer { fixture.stop() }
+        let input: NectoJSONValue = ["url": .string(fixture.url), "method": "GET"]
+        let provider = fixture.provider(maximumResponseBytes: 8)
+
+        if allowed {
+            let output = try await invoke(input, provider: provider)
+            #expect(output["bodyBase64"] == .string(body.base64EncodedString()))
+        } else {
+            let error = await #expect(throws: NectoBridgeError.self) { try await invoke(input, provider: provider) }
+            #expect(error?.code == .providerFailed)
+            #expect(error?.details?["maximumBytes"] == 8)
+        }
+    }
+
     @Test func reportsSanitizedTransportFailure() async throws {
         let fixture = HTTPSFixture(.fail)
         defer { fixture.stop() }
@@ -362,10 +384,15 @@ private final class HTTPSFixture: Sendable {
     }
     var provider: NectoHTTPRequestProvider { provider() }
 
-    func provider(idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout) -> NectoHTTPRequestProvider {
+    func provider(
+        idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout,
+        maximumResponseBytes: Int = NectoHTTPRequestProvider.maximumResponseBytes
+    ) -> NectoHTTPRequestProvider {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FixtureURLProtocol.self]
-        return NectoHTTPRequestProvider(configuration: configuration, idleTimeout: idleTimeout)
+        return NectoHTTPRequestProvider(
+            configuration: configuration, idleTimeout: idleTimeout, maximumResponseBytes: maximumResponseBytes
+        )
     }
 
     init(_ response: Response) {

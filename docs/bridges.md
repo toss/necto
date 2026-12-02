@@ -99,7 +99,8 @@ teardown stop the request, but cannot undo what the server already received.
 
 Requests share one ephemeral session with no cache, stored credentials or cookie
 storage. A response's `Set-Cookie` is returned as a header and not kept. Bodies are
-held in memory.
+held in memory, so a response body over 16 MiB fails with `PROVIDER_FAILED` and
+`details.maximumBytes`; the request stops as soon as the limit is passed.
 
 Only desktop plugins can send requests. A device plugin that binds this bridge gets
 `PERMISSION_DENIED`, because the request would leave from the Mac's network without

@@ -44,15 +44,25 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
     /// the operation's deadline, but an operation may declare none.
     static let idleTimeout: TimeInterval = 60
 
+    /// The body is held in memory and returned as Base64, so it is bounded well under
+    /// the 32 MiB control message limit.
+    static let maximumResponseBytes = 16 * 1_048_576
+
     private let session: URLSession
     private let idleTimeout: TimeInterval
+    private let maximumResponseBytes: Int
 
     public convenience init() {
         self.init(configuration: .ephemeral)
     }
 
-    init(configuration: URLSessionConfiguration, idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout) {
+    init(
+        configuration: URLSessionConfiguration,
+        idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout,
+        maximumResponseBytes: Int = NectoHTTPRequestProvider.maximumResponseBytes
+    ) {
         self.idleTimeout = idleTimeout
+        self.maximumResponseBytes = maximumResponseBytes
         let configuration = configuration.copy() as! URLSessionConfiguration
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
@@ -74,13 +84,28 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         let redirects = RedirectPolicy()
 
         do {
-            let (data, response) = try await session.data(for: request, delegate: redirects)
+            let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
+            // Stops a body this method no longer reads; a finished task ignores it.
+            defer { bytes.task.cancel() }
             try Task.checkCancellation()
             guard !redirects.rejected.withLock({ $0 }) else {
                 throw NectoBridgeError(code: .providerFailed, message: "The server redirected to a URL this bridge cannot reach")
             }
             guard let response = response as? HTTPURLResponse else {
                 throw NectoBridgeError(code: .providerFailed, message: "The server did not return an HTTP response")
+            }
+            let limit = maximumResponseBytes
+            let tooLarge = NectoBridgeError(
+                code: .providerFailed,
+                message: "The response exceeded \(limit) bytes",
+                details: ["maximumBytes": .number(Double(limit))]
+            )
+            guard response.expectedContentLength <= Int64(limit) else { throw tooLarge }
+            var data = Data()
+            data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+            for try await byte in bytes {
+                guard data.count < limit else { throw tooLarge }
+                data.append(byte)
             }
             // Header names are case-insensitive, so plugins read them in one casing.
             var headers: [String: NectoJSONValue] = [:]
