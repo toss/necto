@@ -116,6 +116,37 @@ struct NectoHTTPRequestProviderTests {
     }
 
     @Test(arguments: [
+        ("example.com", "http", "localhost", false),
+        ("example.com", "https", "localhost", false),
+        ("example.com", "https", "127.0.0.1", false),
+        ("example.com", "https", "[::1]", false),
+        ("example.com", "https", "example.org", true),
+        ("localhost", "http", "127.0.0.1", true),
+    ])
+    func redirectsReachThisMacOnlyFromThisMac(sourceHost: String, scheme: String, host: String, allowed: Bool) async throws {
+        let destination = HTTPSFixture(.reply(200))
+        defer { destination.stop() }
+        let source = HTTPSFixture(.redirect(try destination.url(scheme: scheme, host: host)))
+        defer { source.stop() }
+        let input: NectoJSONValue = [
+            "url": .string(try source.url(scheme: "https", host: sourceHost).absoluteString),
+            "method": "POST",
+            "bodyBase64": .string(Data("plugin body".utf8).base64EncodedString()),
+        ]
+
+        if allowed {
+            let output = try await invoke(input, provider: source.provider)
+            #expect(output["status"] == 200)
+            #expect(destination.requests.count == 1)
+        } else {
+            let error = await #expect(throws: NectoBridgeError.self) { try await invoke(input, provider: source.provider) }
+            #expect(error?.code == .providerFailed)
+            #expect(destination.requests.isEmpty)
+        }
+        #expect(source.requests.count == 1)
+    }
+
+    @Test(arguments: [
         ("https", "127.0.0.1", false),
         ("https", "localhost", true),
         ("http", "127.0.0.1", true),

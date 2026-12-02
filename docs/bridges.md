@@ -82,10 +82,12 @@ Plain HTTP is accepted only for `localhost`, `127.0.0.1` and `[::1]`, so a plugi
 reach a mock or development server running on the Mac. Any other HTTP URL is
 rejected with `INVALID_INPUT`; nothing leaves the Mac unencrypted.
 
-Redirects are followed when the new URL meets the same rule; any other fails with
+Redirects are followed when the new URL meets the same rule, and only a server on
+the Mac can redirect to the Mac, under either scheme. Any other redirect fails with
 `PROVIDER_FAILED`. A redirect to another origin, including the same host under
-another scheme or port, drops `Authorization` and `Cookie`. The final response is returned whatever its status: the bridge does not
-retry or decide what a status means.
+another scheme or port, drops `Authorization` and `Cookie`. The final response is
+returned whatever its status: the bridge does not retry or decide what a status
+means.
 
 Malformed input returns `INVALID_INPUT`. Connection and TLS failures return
 `PROVIDER_FAILED` with `details.urlErrorCode`, the value of Foundation's

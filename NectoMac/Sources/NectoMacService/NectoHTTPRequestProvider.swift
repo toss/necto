@@ -162,6 +162,10 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         }
     }
 
+    fileprivate static func isOnThisMac(_ url: URL) -> Bool {
+        url.host.map { loopbackHosts.contains($0.lowercased()) } ?? false
+    }
+
     private static func isValidHTTPToken(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.allSatisfy {
             (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
@@ -179,7 +183,10 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
             newRequest request: URLRequest,
             completionHandler: @escaping @Sendable (URLRequest?) -> Void
         ) {
-            guard let destination = request.url, NectoHTTPRequestProvider.isReachable(destination) else {
+            // A server elsewhere must not pick which service on this Mac receives the request.
+            guard let destination = request.url, NectoHTTPRequestProvider.isReachable(destination),
+                  !NectoHTTPRequestProvider.isOnThisMac(destination)
+                    || response.url.map(NectoHTTPRequestProvider.isOnThisMac) == true else {
                 rejected.withLock { $0 = true }
                 completionHandler(nil)
                 return
