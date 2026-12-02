@@ -93,8 +93,9 @@ Malformed input returns `INVALID_INPUT`. Connection and TLS failures return
 `PROVIDER_FAILED` with `details.urlErrorCode`, the value of Foundation's
 `URLError.Code`; error details never contain the URL, headers or body. The
 manifest's `timeoutMs` covers the whole request, including redirects and the
-response body, and returns `TIMEOUT`. Cancellation and page teardown stop the
-request, but cannot undo what the server already received.
+response body, and returns `TIMEOUT`. A server that sends nothing for 60 seconds
+also returns `TIMEOUT`, even when `timeoutMs` is `0`. Cancellation and page
+teardown stop the request, but cannot undo what the server already received.
 
 Requests share one ephemeral session with no cache, stored credentials or cookie
 storage. A response's `Set-Cookie` is returned as a header and not kept. Bodies are

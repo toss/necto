@@ -244,6 +244,31 @@ struct NectoHTTPRequestProviderTests {
         }
     }
 
+    @Test func timesOutAnIdleServerWhenTheOperationHasNoDeadline() async throws {
+        let fixture = HTTPSFixture(.stall)
+        defer { fixture.stop() }
+        let registry = try await makeRegistry(provider: fixture.provider(idleTimeout: 0.2), timeoutMs: 0)
+        let pending = Task {
+            try await registry.invoke(
+                pluginID: Self.pluginID, operationID: Self.operationID,
+                input: ["url": .string(fixture.url), "method": "GET"], target: nil
+            )
+        }
+        // Without an idle timeout nothing ends the request, so end it here instead of hanging.
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(5))
+            pending.cancel()
+            fixture.events.continuation.finish()
+        }
+        defer { watchdog.cancel() }
+
+        let error = await #expect(throws: NectoBridgeError.self) { try await pending.value }
+        #expect(error?.code == .timeout)
+        var events = fixture.events.stream.makeAsyncIterator()
+        #expect(await events.next() == .started)
+        #expect(await events.next() == .stopped)
+    }
+
     @Test func cancellingOneRequestLeavesOtherWorkInTheSessionRunning() async throws {
         let cancelled = HTTPSFixture(.stall)
         let survivor = HTTPSFixture(.stall)
@@ -335,10 +360,12 @@ private final class HTTPSFixture: Sendable {
     func url(scheme: String, host: String) throws -> URL {
         try #require(URL(string: "\(scheme)://\(host):1/\(id)"))
     }
-    var provider: NectoHTTPRequestProvider {
+    var provider: NectoHTTPRequestProvider { provider() }
+
+    func provider(idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout) -> NectoHTTPRequestProvider {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FixtureURLProtocol.self]
-        return NectoHTTPRequestProvider(configuration: configuration)
+        return NectoHTTPRequestProvider(configuration: configuration, idleTimeout: idleTimeout)
     }
 
     init(_ response: Response) {

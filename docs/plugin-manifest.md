@@ -210,7 +210,7 @@ Every entry in `operations` declares all of the following. Nothing is optional.
 | `timeoutMs` | integer | Operation time limit in milliseconds; `0` means no operation timeout |
 
 `timeoutMs` is required. Setting it to `0` does not disable limits enforced separately
-by the shell provider.
+by the shell and HTTP providers.
 
 The CLI's `plugin help` uses these existing descriptions and schemas. Keep required
 fields, types, enums, and constraints in the schema. Use an operation's `description`

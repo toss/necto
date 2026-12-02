@@ -40,13 +40,19 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         ]
     )
 
+    /// How long a request may go without hearing from the server. The registry owns
+    /// the operation's deadline, but an operation may declare none.
+    static let idleTimeout: TimeInterval = 60
+
     private let session: URLSession
+    private let idleTimeout: TimeInterval
 
     public convenience init() {
         self.init(configuration: .ephemeral)
     }
 
-    init(configuration: URLSessionConfiguration) {
+    init(configuration: URLSessionConfiguration, idleTimeout: TimeInterval = NectoHTTPRequestProvider.idleTimeout) {
+        self.idleTimeout = idleTimeout
         let configuration = configuration.copy() as! URLSessionConfiguration
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
@@ -54,7 +60,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
         // The registry owns each operation's deadline and cancels only its task.
-        configuration.timeoutIntervalForRequest = .greatestFiniteMagnitude
+        configuration.timeoutIntervalForRequest = idleTimeout
         configuration.timeoutIntervalForResource = .greatestFiniteMagnitude
         session = URLSession(configuration: configuration)
     }
@@ -64,7 +70,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
     }
 
     public func invoke(input: NectoJSONValue, context _: NectoInvocationContext) async throws -> NectoJSONValue {
-        let request = try Self.request(from: input)
+        let request = try Self.request(from: input, idleTimeout: idleTimeout)
         let redirects = RedirectPolicy()
 
         do {
@@ -111,7 +117,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         }
     }
 
-    private static func request(from input: NectoJSONValue) throws -> URLRequest {
+    private static func request(from input: NectoJSONValue, idleTimeout: TimeInterval) throws -> URLRequest {
         guard let rawURL = input["url"]?.stringValue, let url = URL(string: rawURL), isReachable(url) else {
             throw NectoBridgeError(
                 code: .invalidInput,
@@ -121,7 +127,7 @@ public final class NectoHTTPRequestProvider: NectoOperationProvider {
         guard let method = input["method"]?.stringValue, isValidHTTPToken(method) else {
             throw NectoBridgeError(code: .invalidInput, message: "method must be a non-empty HTTP token")
         }
-        var request = URLRequest(url: url, timeoutInterval: .greatestFiniteMagnitude)
+        var request = URLRequest(url: url, timeoutInterval: idleTimeout)
         request.httpShouldHandleCookies = false
         request.httpMethod = method
         if let value = input["headers"] {
