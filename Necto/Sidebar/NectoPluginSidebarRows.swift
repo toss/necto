@@ -131,10 +131,12 @@ struct NectoPluginSidebarRows: View {
             systemImage: folder.isCollapsed ? "chevron.right" : "chevron.down",
             trailing: "",
             isSelected: isSelected,
-            scale: scale
+            scale: scale,
+            isExpanded: !folder.isCollapsed
         )
         .accessibilityIdentifier("sidebar.plugin.folder.\(kind.rawValue).\(folder.id.uuidString)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction { actions.expandFolder(folder.id, folder.isCollapsed) }
         .contextMenu {
             Button(NectoL10n.text("Rename Folder")) { actions.renameFolder(folder) }
             Button(NectoL10n.text("Delete Folder"), role: .destructive) { actions.deleteFolder(folder.id) }

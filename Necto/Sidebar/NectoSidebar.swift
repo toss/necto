@@ -223,18 +223,21 @@ struct SidebarItem: View {
     /// Sunken: a disabled plugin, present but not in play.
     var isDimmed = false
     var hasUpdate = false
+    /// Set on a row that expands. Its icon is the chevron, so VoiceOver reads the state instead.
+    var isExpanded: Bool?
     var select: (() -> Void)?
-    var leadingInset: CGFloat = 8
-    var iconSpacing: CGFloat = 8
-    var backgroundLeadingExtension: CGFloat = 0
 
     @State private var isHovering = false
-    static let iconWidth: CGFloat = 16
 
+    /// A tap rather than a `Button`: a button takes the mouse down for itself, and
+    /// `List` never gets the chance to start a drag. Reordering the sidebar is worth
+    /// more than the button's own press animation, which this row does not use anyway.
     var body: some View {
-        HStack(spacing: iconSpacing) {
-            icon
-                .frame(width: Self.iconWidth)
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundStyle(NectoTheme.textTertiary)
+                .frame(width: 16)
+                .accessibilityHidden(isExpanded != nil)
 
             Text(title)
                 .lineLimit(1)
@@ -252,27 +255,21 @@ struct SidebarItem: View {
         }
         .font(.necto(.label, scale: scale))
         .foregroundStyle(isDimmed ? NectoTheme.textTertiary : isSelected ? NectoTheme.text : NectoTheme.textSecondary)
-        .padding(.leading, leadingInset)
+        .padding(.leading, 8)
         .padding(.trailing, 16)
         .frame(height: NectoTheme.rowHeight * scale)
-        .background {
-            RoundedRectangle(cornerRadius: NectoTheme.radiusControl)
-                .fill(background)
-                .padding(.leading, -backgroundLeadingExtension)
-                .allowsHitTesting(false)
-        }
+        .background(background, in: RoundedRectangle(cornerRadius: NectoTheme.radiusControl))
         .contentShape(Rectangle())
-        .padding(.leading, leadingInset)
-        .padding(.trailing, 8)
+        .padding(.horizontal, 8)
         .onHover { isHovering = $0 }
         .modifier(TapIfPresent(action: select))
         .accessibilityElement(children: .combine)
-        .accessibilityValue(hasUpdate ? NectoL10n.text("Update available") : "")
+        .accessibilityValue(stateDescription)
     }
 
-    private var icon: some View {
-        Image(systemName: systemImage)
-            .foregroundStyle(NectoTheme.textTertiary)
+    private var stateDescription: String {
+        if let isExpanded { return NectoL10n.text(isExpanded ? "Expanded" : "Collapsed") }
+        return hasUpdate ? NectoL10n.text("Update available") : ""
     }
 
     private var background: Color {

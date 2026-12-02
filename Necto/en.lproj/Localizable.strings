@@ -11,6 +11,8 @@
 "Settings" = "Settings";
 "Update" = "Update";
 "off" = "off";
+"Expanded" = "Expanded";
+"Collapsed" = "Collapsed";
 "%@ is disabled" = "%@ is disabled";
 "The app still carries it. Nothing is shown on this Mac." = "The app still carries it. Nothing is shown on this Mac.";
 "No plugins yet" = "No plugins yet";

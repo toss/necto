@@ -11,6 +11,8 @@
 "Settings" = "설정";
 "Update" = "업데이트";
 "off" = "꺼짐";
+"Expanded" = "펼쳐짐";
+"Collapsed" = "접힘";
 "%@ is disabled" = "%@ 비활성화됨";
 "The app still carries it. Nothing is shown on this Mac." = "앱에 포함된 플러그인이지만 이 Mac에서는 표시하지 않아요.";
 "No plugins yet" = "플러그인 없음";
