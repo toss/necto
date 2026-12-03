@@ -14,10 +14,10 @@ struct NectoPluginSidebarSectionTests {
     @Test("Keyboard order includes available children of closed folders and off device rows")
     func keyboardPluginOrder() throws {
         let tools = Folder(name: "Tools", pluginIDs: ["child", "unavailable", "child-off"], isCollapsed: true)
-        var section = try Section(items: [.plugin("before"), .folder(tools), .folder(Folder(name: "Empty")), .plugin("after")])
+        var section = try Section(items: [.folder(tools), .folder(Folder(name: "Empty")), .plugin("before"), .plugin("after")])
         let active = ["unplaced", "after", "child", "before"]
         let disabled = ["unplaced-off", "child-off"]
-        let expected = ["before", "child", "child-off", "after", "unplaced", "unplaced-off"]
+        let expected = ["child", "child-off", "before", "after", "unplaced", "unplaced-off"]
 
         #expect(section.availablePluginIDsInOrder(activePluginIDs: active, disabledPluginIDs: disabled) == expected)
         try section.toggleFolder(tools.id)
@@ -44,29 +44,29 @@ struct NectoPluginSidebarSectionTests {
         #expect(aAfterB.pluginIDs == ["c", "b", "a"])
     }
 
-    @Test("Native root indices include each folder once even when expanded")
+    @Test("Native indices count an expanded folder's plugins as rows of their own")
     func insertAfterExpandedFolder() throws {
         let folder = Folder(name: "Tools", pluginIDs: ["tool", "child"])
         let unavailable = Folder(name: "Unavailable", pluginIDs: ["missing"])
-        var section = try Section(items: [.plugin("a"), .folder(folder), .plugin("disabled"), .folder(unavailable)])
-        let roots = try #require(section.visibleSiblings(
-            activePluginIDs: ["a", "child", "tool"], disabledPluginIDs: ["disabled"]
-        )[nil])
-        #expect(roots.map(\.id) == [.plugin("a"), .folder(folder.id), .plugin("disabled"), .folder(unavailable.id)])
+        var section = try Section(items: [.folder(folder), .folder(unavailable), .plugin("a"), .plugin("disabled")])
+        let rows = section.visibleRows(activePluginIDs: ["a", "child", "tool"], disabledPluginIDs: ["disabled"])
+        #expect(rows.map(\.id) == [
+            .folder(folder.id), .plugin("tool"), .plugin("child"), .folder(unavailable.id), .plugin("a"), .plugin("disabled"),
+        ])
 
-        #expect(Section.insertion(from: [1], to: 2, in: roots) == nil)
-        #expect(Section.insertion(from: [0], to: 3, in: roots)?.anchor.id == .plugin("disabled"))
-        #expect(Section.insertion(from: [0], to: 4, in: roots)?.anchor.id == .folder(unavailable.id))
-        #expect(Section.insertion(from: [3], to: 0, in: roots)?.source.id == .folder(unavailable.id))
-        #expect(Section.insertion(from: [0, 1], to: 2, in: roots) == nil)
-        #expect(Section.insertion(from: [4], to: 0, in: roots) == nil)
-        #expect(Section.insertion(from: [0], to: 5, in: roots) == nil)
+        #expect(Section.insertion(from: [1], to: 2, in: rows) == nil)
+        #expect(Section.insertion(from: [4], to: 6, in: rows)?.anchor.id == .plugin("disabled"))
+        #expect(Section.insertion(from: [0], to: 4, in: rows)?.anchor.id == .folder(unavailable.id))
+        #expect(Section.insertion(from: [3], to: 0, in: rows)?.source.id == .folder(unavailable.id))
+        #expect(Section.insertion(from: [0, 1], to: 2, in: rows) == nil)
+        #expect(Section.insertion(from: [6], to: 0, in: rows) == nil)
+        #expect(Section.insertion(from: [0], to: 7, in: rows) == nil)
 
-        let move = try #require(Section.insertion(from: [0], to: 2, in: roots))
+        let move = try #require(Section.insertion(from: [0], to: 4, in: rows))
         #expect(try section.reorder(
             move.source.id, relativeTo: move.anchor.id, position: move.position, in: move.source.parentID
         ))
-        #expect(section.items == [.folder(folder), .plugin("a"), .plugin("disabled"), .folder(unavailable)])
+        #expect(section.items == [.folder(unavailable), .folder(folder), .plugin("a"), .plugin("disabled")])
     }
 
     @Test("A gap above a root sibling inserts an extracted item before that sibling")
@@ -114,22 +114,27 @@ struct NectoPluginSidebarSectionTests {
     func extractDisabledChildBesideRootFolder() throws {
         let folder = Folder(name: "Tools", pluginIDs: ["off", "missing"])
         let other = Folder(name: "Unavailable", pluginIDs: ["other-missing"])
-        let saved = try Section(items: [.folder(folder), .plugin("hidden"), .folder(other)])
+        let saved = try Section(items: [.folder(folder), .folder(other), .plugin("hidden")])
         let rows = saved.visibleRows(activePluginIDs: [], disabledPluginIDs: ["off"])
         let siblings = saved.visibleSiblings(activePluginIDs: [], disabledPluginIDs: ["off"])
         #expect(rows.map(\.id) == [.folder(folder.id), .plugin("off"), .folder(other.id)])
         #expect(rows.filter(\.isDimmed).map(\.id) == [.plugin("off")])
 
-        let rootGap = try #require(siblings[nil, default: []].first { $0.id == .folder(other.id) }).dropDestination(.before)
+        let lastFolder = try #require(siblings[nil, default: []].first { $0.id == .folder(other.id) })
+        // Above a folder is not a root plugin's place; below the last folder is.
+        #expect(saved.candidateForMove(
+            .init(kind: .device, id: .plugin("off"), parentID: folder.id),
+            to: lastFolder.dropDestination(.before), in: .device, activePluginIDs: [], disabledPluginIDs: ["off"]
+        ) == nil)
         let moved = saved.candidateForMove(
             .init(kind: .device, id: .plugin("off"), parentID: folder.id),
-            to: rootGap, in: .device, activePluginIDs: [], disabledPluginIDs: ["off"]
+            to: lastFolder.dropDestination(.after), in: .device, activePluginIDs: [], disabledPluginIDs: ["off"]
         )
         var remaining = folder
         remaining.pluginIDs = ["missing"]
-        #expect(moved?.items == [.folder(remaining), .plugin("hidden"), .plugin("off"), .folder(other)])
+        #expect(moved?.items == [.folder(remaining), .folder(other), .plugin("off"), .plugin("hidden")])
         #expect(moved?.visibleRows(activePluginIDs: [], disabledPluginIDs: ["off"]).map(\.id) == [
-            .folder(folder.id), .plugin("off"), .folder(other.id),
+            .folder(folder.id), .folder(other.id), .plugin("off"),
         ])
     }
 
@@ -171,9 +176,9 @@ struct NectoPluginSidebarSectionTests {
     func reorderRootFolder() throws {
         let source = Folder(name: "Tools", pluginIDs: ["unavailable", "tool"], isCollapsed: true)
         let sibling = Folder(name: "Other", pluginIDs: ["other-missing"])
-        var section = try Section(items: [.plugin("root"), .folder(source), .plugin("hidden"), .folder(sibling)])
+        var section = try Section(items: [.folder(source), .folder(sibling), .plugin("root"), .plugin("hidden")])
         #expect(try section.reorder(.folder(source.id), relativeTo: .folder(sibling.id), position: .after, in: nil))
-        #expect(section.items == [.plugin("root"), .plugin("hidden"), .folder(sibling), .folder(source)])
+        #expect(section.items == [.folder(sibling), .folder(source), .plugin("root"), .plugin("hidden")])
 
         let original = section
         #expect(try !section.reorder(.folder(source.id), relativeTo: .folder(sibling.id), position: .after, in: nil))
@@ -185,12 +190,12 @@ struct NectoPluginSidebarSectionTests {
     func revealPluginParent() throws {
         let unrelated = Folder(name: "Unrelated", pluginIDs: ["other"], isCollapsed: true)
         var tools = Folder(name: "Tools", pluginIDs: ["hidden", "chosen"], isCollapsed: true)
-        let section = try Section(items: [.plugin("root"), .folder(tools), .folder(unrelated)])
+        let section = try Section(items: [.folder(tools), .folder(unrelated), .plugin("root")])
 
         let revealed = try #require(section.revealingPlugin("chosen"))
 
         tools.isCollapsed = false
-        #expect(revealed.items == [.plugin("root"), .folder(tools), .folder(unrelated)])
+        #expect(revealed.items == [.folder(tools), .folder(unrelated), .plugin("root")])
         #expect(revealed.revealingPlugin("chosen") == nil)
         #expect(section.revealingPlugin("root") == nil)
         #expect(section.revealingPlugin("unplaced") == nil)
@@ -199,7 +204,7 @@ struct NectoPluginSidebarSectionTests {
     @Test("Moving a plugin to a root anchor retains other hidden and unplaced root siblings")
     func moveBesideUnplacedRootAnchor() throws {
         let folder = Folder(name: "Tools", pluginIDs: ["nested", "unavailable-child"])
-        var section = try Section(items: [.plugin("a"), .folder(folder), .plugin("unavailable-root")])
+        var section = try Section(items: [.folder(folder), .plugin("a"), .plugin("unavailable-root")])
         var appended = section
 
         #expect(try section.move(
@@ -210,7 +215,7 @@ struct NectoPluginSidebarSectionTests {
         var updatedFolder = folder
         updatedFolder.pluginIDs = ["unavailable-child"]
         #expect(section.items == [
-            .plugin("a"), .folder(updatedFolder), .plugin("unavailable-root"), .plugin("new-a"),
+            .folder(updatedFolder), .plugin("a"), .plugin("unavailable-root"), .plugin("new-a"),
             .plugin("nested"), .plugin("new-b"),
         ])
 
@@ -218,7 +223,7 @@ struct NectoPluginSidebarSectionTests {
             .plugin("nested"), from: folder.id, to: .into(parentID: nil), unplacedRootPluginIDs: ["a", "new-a", "new-b"]
         ))
         #expect(appended.items == [
-            .plugin("a"), .folder(updatedFolder), .plugin("unavailable-root"), .plugin("new-a"),
+            .folder(updatedFolder), .plugin("a"), .plugin("unavailable-root"), .plugin("new-a"),
             .plugin("new-b"), .plugin("nested"),
         ])
     }
@@ -271,7 +276,7 @@ struct NectoPluginSidebarSectionTests {
         let tools = Folder(name: "Tools", pluginIDs: [
             "nested", "nested-disabled", "unavailable",
         ])
-        var section = try Section(items: [.plugin("root-disabled"), .folder(tools), .folder(empty)])
+        var section = try Section(items: [.folder(tools), .folder(empty), .plugin("root-disabled")])
         #expect(section.isVisible(hasAvailablePlugins: false))
         #expect(section.visibleRows(activePluginIDs: [], disabledPluginIDs: []).map(\.id) == [
             .folder(tools.id), .folder(empty.id),
@@ -280,12 +285,12 @@ struct NectoPluginSidebarSectionTests {
         let active = ["nested", "unplaced"]
         let disabled = ["root-disabled", "nested-disabled"]
         #expect(section.visibleRows(activePluginIDs: active, disabledPluginIDs: disabled).map(\.id) == [
-            .plugin("root-disabled"), .folder(tools.id), .plugin("nested"), .plugin("nested-disabled"),
-            .folder(empty.id), .plugin("unplaced"),
+            .folder(tools.id), .plugin("nested"), .plugin("nested-disabled"),
+            .folder(empty.id), .plugin("root-disabled"), .plugin("unplaced"),
         ])
         try section.toggleFolder(tools.id)
         #expect(section.visibleRows(activePluginIDs: active, disabledPluginIDs: disabled).map(\.id) == [
-            .plugin("root-disabled"), .folder(tools.id), .folder(empty.id), .plugin("unplaced"),
+            .folder(tools.id), .folder(empty.id), .plugin("root-disabled"), .plugin("unplaced"),
         ])
     }
 
@@ -327,30 +332,30 @@ struct NectoPluginSidebarSectionTests {
         let disabled = Folder(name: "Disabled", pluginIDs: ["nested-disabled"])
         let empty = Folder(name: "Empty")
         let section = try Section(items: [
-            .folder(unavailable), .plugin("root-disabled-z"), .folder(empty), .plugin("root-active"),
-            .folder(disabled), .plugin("root-disabled-a"), .plugin("unavailable-disabled"),
+            .folder(unavailable), .folder(empty), .folder(disabled),
+            .plugin("root-disabled-z"), .plugin("root-active"), .plugin("root-disabled-a"), .plugin("unavailable-disabled"),
         ])
         let rows = section.visibleRows(
             activePluginIDs: ["unplaced-active", "root-active"],
             disabledPluginIDs: ["root-disabled-a", "unplaced-disabled", "root-disabled-z", "nested-disabled"]
         )
         #expect(rows.map(\.id) == [
-            .folder(unavailable.id), .plugin("root-disabled-z"), .folder(empty.id),
-            .plugin("root-active"), .folder(disabled.id), .plugin("nested-disabled"), .plugin("root-disabled-a"),
+            .folder(unavailable.id), .folder(empty.id), .folder(disabled.id), .plugin("nested-disabled"),
+            .plugin("root-disabled-z"), .plugin("root-active"), .plugin("root-disabled-a"),
             .plugin("unplaced-active"), .plugin("unplaced-disabled"),
         ])
         #expect(rows.filter(\.isDimmed).map(\.id) == [
-            .plugin("root-disabled-z"), .plugin("nested-disabled"), .plugin("root-disabled-a"), .plugin("unplaced-disabled"),
+            .plugin("nested-disabled"), .plugin("root-disabled-z"), .plugin("root-disabled-a"), .plugin("unplaced-disabled"),
         ])
         #expect(rows.last?.parentID == nil)
     }
 
-    @Test("Creating a folder appends it at the root and trims its name")
+    @Test("Creating a folder places it after the other folders and trims its name")
     func createFolders() throws {
         let existing = Folder(name: "Existing", pluginIDs: ["b"])
-        var section = try Section(items: [.plugin("a"), .folder(existing)])
+        var section = try Section(items: [.folder(existing), .plugin("a")])
         let id = try section.createFolder(named: " Tools \n")
-        #expect(section.items == [.plugin("a"), .folder(existing), .folder(.init(id: id, name: "Tools"))])
+        #expect(section.items == [.folder(existing), .folder(.init(id: id, name: "Tools")), .plugin("a")])
     }
 
     @Test("Blank names are rejected without changing the section", arguments: ["", " \n\t"])
@@ -410,21 +415,22 @@ struct NectoPluginSidebarSectionTests {
     @Test("Renaming a folder keeps its ID, plugin order, position and collapse state")
     func renameFolder() throws {
         var folder = Folder(name: "Tools", pluginIDs: ["hidden", "a"], isCollapsed: true)
-        var section = try Section(items: [.plugin("first"), .folder(folder), .plugin("last")])
+        let first = Folder(name: "First")
+        var section = try Section(items: [.folder(first), .folder(folder), .plugin("last")])
         try section.renameFolder(folder.id, to: " Tools ")
-        #expect(section.items == [.plugin("first"), .folder(folder), .plugin("last")])
+        #expect(section.items == [.folder(first), .folder(folder), .plugin("last")])
         try section.renameFolder(folder.id, to: " Network ")
         folder.name = "Network"
-        #expect(section.items == [.plugin("first"), .folder(folder), .plugin("last")])
+        #expect(section.items == [.folder(first), .folder(folder), .plugin("last")])
     }
 
-    @Test("Deleting a folder promotes its plugins in order, including unavailable IDs")
+    @Test("Deleting a folder moves its plugins, unavailable IDs included, to the top of the root plugins")
     func deleteFolder() throws {
         let kept = Folder(name: "Logs", pluginIDs: ["b"], isCollapsed: true)
         let removed = Folder(name: "Tools", pluginIDs: ["unavailable", "c"], isCollapsed: true)
-        var section = try Section(items: [.plugin("a"), .folder(removed), .folder(kept), .plugin("d")])
+        var section = try Section(items: [.folder(removed), .folder(kept), .plugin("a"), .plugin("d")])
         try section.deleteFolder(removed.id)
-        #expect(section.items == [.plugin("a"), .plugin("unavailable"), .plugin("c"), .folder(kept), .plugin("d")])
+        #expect(section.items == [.folder(kept), .plugin("unavailable"), .plugin("c"), .plugin("a"), .plugin("d")])
     }
 
     @Test("Deleting an empty folder removes only that folder")
@@ -466,4 +472,54 @@ struct NectoPluginSidebarSectionTests {
         }
     }
 
+    @Test("A saved layout that mixed folders and plugins reads with folders first in their own order")
+    func readFoldersFirst() throws {
+        let first = Folder(name: "First"), second = Folder(name: "Second", pluginIDs: ["child"])
+        let section = try Section(items: [.plugin("a"), .folder(first), .plugin("b"), .folder(second)])
+        #expect(section.items == [.folder(first), .folder(second), .plugin("a"), .plugin("b")])
+        #expect(section.pluginIDs == ["child", "a", "b"])
+
+        let decoded = try JSONDecoder().decode(Section.self, from: JSONEncoder().encode(section))
+        #expect(decoded == section)
+    }
+
+    @Test("Root moves keep folders above plugins and fail when they would cross")
+    func keepFoldersAbovePlugins() throws {
+        let first = Folder(name: "First", pluginIDs: ["x", "y"]), second = Folder(name: "Second")
+        let original = try Section(items: [.folder(first), .folder(second), .plugin("a"), .plugin("b")])
+        var section = original
+        #expect(throws: Section.ValidationError.foldersMustStayAbovePlugins) {
+            try section.reorder(.plugin("a"), relativeTo: .folder(second.id), position: .before, in: nil)
+        }
+        #expect(throws: Section.ValidationError.foldersMustStayAbovePlugins) {
+            try section.reorder(.folder(first.id), relativeTo: .plugin("a"), position: .after, in: nil)
+        }
+        #expect(throws: Section.ValidationError.foldersMustStayAbovePlugins) {
+            try section.move(.plugin("x"), from: first.id, to: .beside(.folder(first.id), position: .after, parentID: nil))
+        }
+        #expect(section == original)
+
+        // The edge between the last folder and the first plugin belongs to both kinds.
+        #expect(try section.reorder(.plugin("b"), relativeTo: .folder(second.id), position: .after, in: nil))
+        #expect(section.items.map(\.id) == [.folder(first.id), .folder(second.id), .plugin("b"), .plugin("a")])
+        #expect(try section.reorder(.folder(first.id), relativeTo: .plugin("b"), position: .before, in: nil))
+        #expect(section.items.map(\.id) == [.folder(second.id), .folder(first.id), .plugin("b"), .plugin("a")])
+
+        // Without an anchor a folder goes after the other folders, and a plugin goes last.
+        #expect(try section.move(.folder(second.id), from: nil, to: .into(parentID: nil)))
+        #expect(section.items.map(\.id) == [.folder(first.id), .folder(second.id), .plugin("b"), .plugin("a")])
+        #expect(try section.move(.plugin("x"), from: first.id, to: .into(parentID: nil)))
+        #expect(section.items.map(\.id) == [.folder(first.id), .folder(second.id), .plugin("b"), .plugin("a"), .plugin("x")])
+    }
+
+    @Test("A new folder joins the folders, and a deleted folder's plugins lead the root plugins")
+    func createAndDeleteBesidePlugins() throws {
+        let tools = Folder(name: "Tools", pluginIDs: ["x", "y"])
+        var section = try Section(items: [.folder(tools), .plugin("a")])
+        let created = try section.createFolder(named: "Logs")
+        #expect(section.items.map(\.id) == [.folder(tools.id), .folder(created), .plugin("a")])
+
+        try section.deleteFolder(tools.id)
+        #expect(section.items.map(\.id) == [.folder(created), .plugin("x"), .plugin("y"), .plugin("a")])
+    }
 }

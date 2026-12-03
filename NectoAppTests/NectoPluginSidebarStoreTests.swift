@@ -49,7 +49,7 @@ struct NectoPluginSidebarStoreTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let tools = Section.Folder(name: "Tools", pluginIDs: ["disabled", "offline"], isCollapsed: true)
-        let device = try Section(items: [.plugin("saved"), .folder(tools)])
+        let device = try Section(items: [.folder(tools), .plugin("saved")])
         let desktop = try Section(items: [.plugin("desktop-only")])
         try fixture.store.save(device, for: .device)
         try fixture.store.save(desktop, for: .desktop)
@@ -67,9 +67,9 @@ struct NectoPluginSidebarStoreTests {
         #expect(result["section"] == "device")
         let roots = try #require(result["items"]?.arrayValue)
         #expect(roots.map { $0["id"]?.stringValue } == [
-            "saved", tools.id.uuidString, "b-alpha", "a-zulu", "unplaced-disabled",
+            tools.id.uuidString, "saved", "b-alpha", "a-zulu", "unplaced-disabled",
         ])
-        let folder = roots[1]
+        let folder = roots[0]
         #expect(folder["kind"] == "folder")
         #expect(folder["isCollapsed"] == true)
         let children = try #require(folder["children"]?.arrayValue)
@@ -92,7 +92,7 @@ struct NectoPluginSidebarStoreTests {
             name: "Tools", pluginIDs: ["folder-zulu", "offline-child", "folder-alpha"], isCollapsed: true
         )
         let saved = try Section(items: [
-            .plugin("saved-disabled"), .folder(folder), .plugin("offline-root"), .plugin("saved-active"),
+            .folder(folder), .plugin("saved-disabled"), .plugin("offline-root"), .plugin("saved-active"),
         ])
         try fixture.store.save(saved, for: .device)
         let state = NectoPluginSidebarState(store: fixture.store)
@@ -112,8 +112,8 @@ struct NectoPluginSidebarStoreTests {
             return section.visibleRows(activePluginIDs: activeIDs, disabledPluginIDs: disabledIDs)
         }
 
-        let savedRows: [Section.Item.ID] = [.plugin("saved-disabled"), .folder(folder.id), .plugin("saved-active")]
-        let savedRoots = ["saved-disabled", folder.id.uuidString, "offline-root", "saved-active"]
+        let savedRows: [Section.Item.ID] = [.folder(folder.id), .plugin("saved-disabled"), .plugin("saved-active")]
+        let savedRoots = [folder.id.uuidString, "saved-disabled", "offline-root", "saved-active"]
         let unplaced = ["first-active", "a-active", "z-active", "b-disabled", "y-disabled", "a-disabled"]
         let rows = visibleRows()
         #expect(rows.map(\.id) == savedRows + unplaced.map(Section.Item.ID.plugin))
@@ -162,7 +162,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(try fixture.store.load(.desktop).items.isEmpty)
     }
 
-    @Test("CLI folder edits preserve other folders and promote saved plugins in place")
+    @Test("CLI folder edits preserve other folders and move a deleted folder's plugins ahead of the root plugins")
     func sidebarFolderEdits() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -170,7 +170,7 @@ struct NectoPluginSidebarStoreTests {
         let removed = Section.Folder(name: "Old", pluginIDs: ["offline", "saved-child"], isCollapsed: true)
         let desktop = try Section(items: [.plugin("desktop-only")])
         try fixture.store.save(try Section(items: [
-            .plugin("front"), .folder(sibling), .folder(removed), .plugin("tail"),
+            .folder(sibling), .folder(removed), .plugin("front"), .plugin("tail"),
         ]), for: .device)
         try fixture.store.save(desktop, for: .desktop)
         _ = NectoPluginLibrary.setEnabled("offline", false, in: fixture.defaults)
@@ -200,8 +200,8 @@ struct NectoPluginSidebarStoreTests {
         #expect(deleted["folderID"] == .string(removed.id.uuidString))
         #expect(deleted["deleted"] == true)
         #expect(state[.device].items == [
-            .plugin("front"), .folder(sibling), .plugin("offline"), .plugin("saved-child"), .plugin("tail"),
-            .folder(.init(id: id, name: longName)),
+            .folder(sibling), .folder(.init(id: id, name: longName)),
+            .plugin("offline"), .plugin("saved-child"), .plugin("front"), .plugin("tail"),
         ])
         #expect(NectoPluginSidebarState(store: fixture.store)[.device] == state[.device])
         #expect(try fixture.store.load(.desktop) == desktop)
@@ -245,7 +245,7 @@ struct NectoPluginSidebarStoreTests {
         var destination = Section.Folder(name: "Destination", pluginIDs: [
             "hidden-before", "anchor", "hidden-after",
         ], isCollapsed: true)
-        try fixture.store.save(try Section(items: [.folder(source), .plugin("hidden-root"), .folder(destination)]), for: .device)
+        try fixture.store.save(try Section(items: [.folder(source), .folder(destination), .plugin("hidden-root")]), for: .device)
         let disabledIDs = NectoPluginLibrary.setEnabled("disabled", false, in: fixture.defaults)
         let state = NectoPluginSidebarState(store: fixture.store)
 
@@ -255,7 +255,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(rootMove.changed)
         #expect(rootMove.parentID == nil)
         #expect(rootMove.name == "Tools")
-        #expect(state[.device].items == [.plugin("hidden-root"), .folder(destination), .folder(source)])
+        #expect(state[.device].items == [.folder(destination), .folder(source), .plugin("hidden-root")])
 
         let beside = try state.moveForCLI(
             .init(item: .plugin("disabled"), after: .plugin("anchor")), in: .device, catalog: [], disabledIDs: disabledIDs
@@ -264,7 +264,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(beside.parentID == destination.id)
         source.pluginIDs = ["offline-child"]
         destination.pluginIDs = ["hidden-before", "anchor", "disabled", "hidden-after"]
-        #expect(state[.device].items == [.plugin("hidden-root"), .folder(destination), .folder(source)])
+        #expect(state[.device].items == [.folder(destination), .folder(source), .plugin("hidden-root")])
 
         let goFirst = try NectoSidebarRequest.Move(item: .plugin("disabled"), parentID: destination.id)
         #expect(try state.moveForCLI(goFirst, in: .device, catalog: [], disabledIDs: disabledIDs).changed)
@@ -273,7 +273,7 @@ struct NectoPluginSidebarStoreTests {
         #expect(try !state.moveForCLI(goFirst, in: .device, catalog: [], disabledIDs: disabledIDs).changed)
         #expect(fixture.defaults.data(forKey: key) == saved)
         destination.pluginIDs = ["disabled", "hidden-before", "anchor", "hidden-after"]
-        #expect(try fixture.store.load(.device).items == [.plugin("hidden-root"), .folder(destination), .folder(source)])
+        #expect(try fixture.store.load(.device).items == [.folder(destination), .folder(source), .plugin("hidden-root")])
         #expect(!NectoPluginLibrary.isEnabled("disabled", in: fixture.defaults))
     }
 
@@ -282,7 +282,7 @@ struct NectoPluginSidebarStoreTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         var folder = Section.Folder(name: "Tools", pluginIDs: ["offline-child"], isCollapsed: true)
-        let desktop = try Section(items: [.plugin("saved"), .folder(folder), .plugin("offline-root")])
+        let desktop = try Section(items: [.folder(folder), .plugin("saved"), .plugin("offline-root")])
         let device = try Section(items: [.plugin("saved"), .plugin("device-only")])
         try fixture.store.save(desktop, for: .desktop)
         try fixture.store.save(device, for: .device)
@@ -294,7 +294,7 @@ struct NectoPluginSidebarStoreTests {
             .init(item: .plugin("c-bravo"), parentID: folder.id), in: .desktop, catalog: catalog, disabledIDs: []
         ).changed)
         folder.pluginIDs.insert("c-bravo", at: 0)
-        #expect(state[.desktop].items == [.plugin("saved"), .folder(folder), .plugin("offline-root")])
+        #expect(state[.desktop].items == [.folder(folder), .plugin("saved"), .plugin("offline-root")])
 
         let key = Store.Kind.desktop.sectionKey
         let saved = fixture.defaults.data(forKey: key)
@@ -355,6 +355,34 @@ struct NectoPluginSidebarStoreTests {
         }
     }
 
+    @Test("CLI moves keep folders above root plugins and refuse crossings without writing")
+    func sidebarMovesKeepFoldersFirst() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let first = Section.Folder(name: "First"), second = Section.Folder(name: "Second")
+        let section = try Section(items: [.folder(first), .folder(second), .plugin("p"), .plugin("q")])
+        try fixture.store.save(section, for: .device)
+        let state = NectoPluginSidebarState(store: fixture.store)
+        let key = Store.Kind.device.sectionKey
+        let saved = fixture.defaults.data(forKey: key)
+        let crossing = "Folders stay above the plugins at the section root."
+
+        for command in try [
+            NectoSidebarRequest.Move(item: .plugin("p"), before: .folder(second.id)),
+            NectoSidebarRequest.Move(item: .folder(first.id), after: .plugin("p")),
+        ] {
+            #expect(throws: NectoBridgeError(code: .invalidInput, message: crossing)) {
+                try state.moveForCLI(command, in: .device, catalog: [], disabledIDs: [])
+            }
+            #expect(state[.device] == section)
+            #expect(fixture.defaults.data(forKey: key) == saved)
+        }
+
+        #expect(try state.moveForCLI(.init(item: .plugin("q"), after: .folder(second.id)), in: .device, catalog: [], disabledIDs: []).changed)
+        #expect(try state.moveForCLI(.init(item: .folder(first.id)), in: .device, catalog: [], disabledIDs: []).changed)
+        #expect(try fixture.store.load(.device).items == [.folder(second), .folder(first), .plugin("q"), .plugin("p")])
+    }
+
     @Test("Legacy orders migrate once per section with their first occurrence of each ID")
     func migrateOnce() throws {
         let fixture = try Fixture()
@@ -407,7 +435,7 @@ struct NectoPluginSidebarStoreTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let folder = Section.Folder(name: "Archive", pluginIDs: ["unavailable", "child"])
-        let section = try Section(items: [.plugin("top"), .folder(folder), .plugin("tail")])
+        let section = try Section(items: [.folder(folder), .plugin("top"), .plugin("tail")])
         try fixture.store.save(section, for: .desktop)
 
         let available = [
@@ -416,7 +444,7 @@ struct NectoPluginSidebarStoreTests {
         ]
         let order = try fixture.store.load(.desktop).pluginIDs
         #expect(NectoPluginLibrary.sorted(available, by: order).map(\.id) == [
-            "top", "child", "tail", "new-alpha", "new-zulu",
+            "child", "top", "tail", "new-alpha", "new-zulu",
         ])
         let state = NectoPluginSidebarState(store: fixture.store)
         #expect(state.reorder(
@@ -424,7 +452,7 @@ struct NectoPluginSidebarStoreTests {
             position: .before, activePluginIDs: available.map(\.id), disabledPluginIDs: []
         ))
         let expected: [Section.Item] = [
-            .plugin("tail"), .plugin("top"), .folder(folder), .plugin("new-zulu"), .plugin("new-alpha"),
+            .folder(folder), .plugin("tail"), .plugin("top"), .plugin("new-zulu"), .plugin("new-alpha"),
         ]
         #expect(state[.desktop].items == expected)
         #expect(try fixture.store.load(.desktop).items == expected)
@@ -753,12 +781,12 @@ struct NectoPluginSidebarStoreTests {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let folder = Section.Folder(name: "Archive", pluginIDs: ["sample"], isCollapsed: true)
-        let expected = try Section(items: [.plugin("root"), .folder(folder)])
+        let expected = try Section(items: [.folder(folder), .plugin("root")])
         let key = Store.Kind.desktop.sectionKey
         let json = """
-        {"items":[{"pluginID":"root"},{"folder":{
+        {"items":[{"folder":{
             "id":"\(folder.id.uuidString)","name":"Archive","pluginIDs":["sample"],"isCollapsed":true
-        }}]}
+        }},{"pluginID":"root"}]}
         """
         fixture.defaults.set(Data(json.utf8), forKey: key)
         #expect(try fixture.store.load(.desktop) == expected)
@@ -808,7 +836,7 @@ struct NectoPluginSidebarStoreTests {
         let inspector = plugin(id: "inspector", name: "Inspector")
         let folder = Section.Folder(name: "Utilities", pluginIDs: [inspector.id], isCollapsed: true)
         let sibling = Section.Folder(name: "Archive", isCollapsed: true)
-        let original = try Section(items: [.plugin("before"), .folder(folder), .folder(sibling), .plugin("after")])
+        let original = try Section(items: [.folder(folder), .folder(sibling), .plugin("before"), .plugin("after")])
         try fixture.store.save(original, for: .desktop)
         let state = NectoPluginSidebarState(store: fixture.store)
 
@@ -817,12 +845,12 @@ struct NectoPluginSidebarStoreTests {
         var empty = folder
         empty.pluginIDs = []
         let detached: [Section.Item] = [
-            .plugin("before"), .folder(empty), .folder(sibling), .plugin("after"), .plugin(inspector.id),
+            .folder(empty), .folder(sibling), .plugin("before"), .plugin("after"), .plugin(inspector.id),
         ]
         #expect(state[.desktop].items == detached)
         #expect(try fixture.store.load(.desktop).items == detached)
         let whileDisabled = state[.desktop].visibleRows(activePluginIDs: ["before", "after"], disabledPluginIDs: [])
-        #expect(whileDisabled.map(\.id) == [.plugin("before"), .folder(folder.id), .folder(sibling.id), .plugin("after")])
+        #expect(whileDisabled.map(\.id) == [.folder(folder.id), .folder(sibling.id), .plugin("before"), .plugin("after")])
         #expect(whileDisabled.allSatisfy { !$0.isDimmed })
 
         let enabled = try state.setEnabled(inspector, enabled: true)

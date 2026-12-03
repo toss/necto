@@ -22,6 +22,11 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
             }
         }
 
+        var isFolder: Bool {
+            if case .folder = self { return true }
+            return false
+        }
+
         private enum CodingKeys: String, CodingKey {
             case pluginID
             case folder
@@ -96,6 +101,7 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         case duplicateFolderID
         case duplicatePluginID
         case folderMustStayAtRoot
+        case foldersMustStayAbovePlugins
         case parentFolderNotFound
         case folderNotFound
 
@@ -107,12 +113,16 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
             case .duplicateFolderID: "A folder ID appears more than once in this section."
             case .duplicatePluginID: "A plugin ID appears more than once in this section."
             case .folderMustStayAtRoot: "Folders can only be placed at the section root."
+            case .foldersMustStayAbovePlugins: "Folders stay above the plugins at the section root."
             case .parentFolderNotFound: "The parent folder does not exist in this section."
             case .folderNotFound: "The folder does not exist in this section."
             }
         }
     }
 
+    /// Folders always come before the root plugins. The device layout is shared by apps
+    /// that carry different plugins, and a folder placed between plugins would appear at a
+    /// different height in each of them.
     private(set) var items: [Item]
 
     init() {
@@ -123,7 +133,7 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         var folderIDs = Set<UUID>()
         var folderNames = Set<String>()
         var pluginIDs = Set<String>()
-        self.items = try items.map { item in
+        self.items = Self.foldersFirst(try items.map { item in
             switch item {
             case .plugin(let id):
                 guard pluginIDs.insert(id).inserted else { throw ValidationError.duplicatePluginID }
@@ -141,7 +151,16 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
                 }
                 return .folder(folder)
             }
-        }
+        })
+    }
+
+    /// Keeps each kind's own order, so a saved layout that mixed them reads the same way.
+    private static func foldersFirst(_ items: [Item]) -> [Item] {
+        items.filter(\.isFolder) + items.filter { !$0.isFolder }
+    }
+
+    private var folderCount: Int {
+        items.prefix(while: \.isFolder).count
     }
 
     var hasFolders: Bool {
@@ -230,9 +249,11 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
         self = try Self(items: updatedItems)
     }
 
+    /// The folder's plugins become the first root plugins, the nearest place below the folders.
     mutating func deleteFolder(_ id: UUID) throws {
         guard let (index, folder) = folderPlacement(id) else { throw ValidationError.folderNotFound }
-        items.replaceSubrange(index...index, with: folder.pluginIDs.map(Item.plugin))
+        items.remove(at: index)
+        items.insert(contentsOf: folder.pluginIDs.map(Item.plugin), at: folderCount)
     }
 
     mutating func toggleFolder(_ id: UUID) throws {
@@ -327,7 +348,13 @@ struct NectoPluginSidebarSection: Equatable, Sendable {
             if case .into = destination, revealParent { folder.isCollapsed = false }
             updated.items[folderIndex] = .folder(folder)
         } else {
-            guard let index = destination.insertionIndex(in: updated.items.map(\.id)) else { return false }
+            guard var index = destination.insertionIndex(in: updated.items.map(\.id)) else { return false }
+            let folders = updated.folderCount
+            // Without an anchor a folder goes after the other folders, not after the plugins.
+            if case .into = destination, moved.isFolder { index = folders }
+            guard moved.isFolder ? index <= folders : index >= folders else {
+                throw ValidationError.foldersMustStayAbovePlugins
+            }
             updated.items.insert(moved, at: index)
         }
 

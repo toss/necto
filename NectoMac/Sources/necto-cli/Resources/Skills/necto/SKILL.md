@@ -67,11 +67,14 @@ different app or desktop scope to work around a permission error.
    ```
 
    Use the `folderID` and allocated `name` from create. Folders stay at the
-   section root and contain plugins only. Deleting a folder moves its plugins
-   to its former position in order. Sidebar commands organize the layout only.
+   section root, above all root plugins, and contain plugins only. Deleting a
+   folder moves its plugins, in order, to the top of the root plugins. Sidebar
+   commands organize the layout only.
 3. For a precise position, use `--before` or `--after` with a sibling selector.
+   A plugin cannot be placed above a folder, nor a folder below a plugin.
    The anchor supplies the parent when `--parent` is omitted. Without an anchor,
-   move inserts first inside the specified parent or last at the root. Repeated
+   a plugin goes first inside the specified parent or last at the root, and a
+   folder goes after the other folders. Repeated
    moves into the first slot reverse insertion order. Use anchors or issue the
    moves in reverse to produce the requested order.
 4. List the same section again to confirm positions and names. A no-op reports

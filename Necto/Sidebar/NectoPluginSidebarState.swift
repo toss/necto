@@ -321,23 +321,33 @@ extension NectoPluginSidebarSection {
         }
     }
 
-    /// Each ForEach reports native moves in the displayed order of its own siblings.
-    func visibleSiblings(activePluginIDs: [String], disabledPluginIDs: [String]) -> [UUID?: [Row]] {
-        Dictionary(grouping: visibleRows(activePluginIDs: activePluginIDs, disabledPluginIDs: disabledPluginIDs), by: \.parentID)
-    }
-
+    /// One ForEach holds every visible row, so a gap can have a different parent above and
+    /// below it. A native move stays among the source's siblings: the gaps around an
+    /// expanded folder's plugins count as root gaps, the ones between them do not.
     static func insertion(
         from sources: IndexSet,
         to destination: Int,
-        in siblings: [Row]
+        in rows: [Row]
     ) -> (source: Row, anchor: Row, position: InsertionPosition)? {
-        guard sources.count == 1, let index = sources.first, siblings.indices.contains(index),
-              (0...siblings.count).contains(destination) else { return nil }
-        let source = siblings[index]
-        let position: InsertionPosition = destination > index ? .after : .before
-        let anchor = siblings[position == .before ? destination : destination - 1]
-        guard anchor.parentID == source.parentID, anchor.id != source.id else { return nil }
-        return (source, anchor, position)
+        guard sources.count == 1, let index = sources.first, rows.indices.contains(index),
+              (0...rows.count).contains(destination) else { return nil }
+        let source = rows[index]
+        // Past either end of the list there is no row, which is the root's parent too.
+        let above = destination > 0 ? rows[destination - 1].parentID : nil
+        let below = destination < rows.count ? rows[destination].parentID : nil
+        guard above == source.parentID || below == source.parentID else { return nil }
+        if source.parentID == nil {
+            // Folders stay above the root plugins, so neither kind crosses the other.
+            let crosses = source.item.isFolder
+                ? rows[..<destination].contains { $0.parentID == nil && !$0.item.isFolder && $0.id != source.id }
+                : rows[destination...].contains { $0.parentID == nil && $0.item.isFolder }
+            guard !crosses else { return nil }
+        }
+
+        let anchor = destination > index
+            ? rows[(index + 1)..<destination].last { $0.parentID == source.parentID }
+            : rows[destination..<index].first { $0.parentID == source.parentID }
+        return anchor.map { (source, $0, destination > index ? .after : .before) }
     }
 
     func visibleRows(activePluginIDs: [String], disabledPluginIDs: [String]) -> [Row] {

@@ -36,10 +36,6 @@ struct ContentView: View {
     /// in has to leave them room. macOS draws them; everything else here is ours.
     private static let trafficLightsWidth: CGFloat = 78
 
-    // The sidebar list's outer inset and the native outline gutter shift root rows by
-    // 24pt. Offset leading padding for app and device rows and group titles only.
-    private static let sidebarRootInset: CGFloat = 24
-
     var body: some View {
         NectoSplitView(sidebar: sidebar, detail: detail)
             .background(NectoTheme.background)
@@ -217,7 +213,6 @@ struct ContentView: View {
                         iconData: app.devices.first?.appIcon,
                         scale: scale
                     )
-                    .padding(.leading, -Self.sidebarRootInset)
                     .plainRow()
                     .id(SidebarAnchor.app(app.id))
 
@@ -229,7 +224,6 @@ struct ContentView: View {
                         ) {
                             window.selectedAppID = device.id
                         }
-                        .padding(.leading, -Self.sidebarRootInset)
                         .plainRow()
                     }
                 }
@@ -265,7 +259,6 @@ struct ContentView: View {
             // AppKit rejects a zero minimum; use the same height as the rows themselves.
             .environment(\.defaultMinListRowHeight, NectoTheme.rowHeight * scale)
             .clipped()
-            .padding(.leading, 6)
             .onChange(of: context) { _, _ in clearSidebarDrag() }
             .onDisappear { clearSidebarDrag() }
             .onChange(of: Set(model.connectedApps.map(\.id))) { previous, current in
@@ -299,7 +292,6 @@ struct ContentView: View {
         let target = window.selectedTarget
         let header = HStack(spacing: 0) {
             SidebarGroup(title: NectoL10n.text(title), scale: scale)
-                .padding(.leading, -Self.sidebarRootInset)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 if showsSearch {
@@ -346,7 +338,7 @@ struct ContentView: View {
         }
         return NectoPluginSidebarRows(
             kind: kind,
-            siblingsByParent: section.layout.visibleSiblings(
+            rows: section.layout.visibleRows(
                 activePluginIDs: section.activePluginIDs, disabledPluginIDs: section.disabledPluginIDs
             ),
             plugins: Dictionary((active + disabled).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),

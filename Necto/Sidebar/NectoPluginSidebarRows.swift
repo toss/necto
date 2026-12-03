@@ -11,8 +11,8 @@ enum NectoPluginSidebarRowID: Hashable {
 
 struct NectoPluginSidebarRows: View {
     typealias Section = NectoPluginSidebarSection
-    private static let iconSpacing: CGFloat = 4
-    private static let backgroundLeadingExtension: CGFloat = 4
+    /// The gap `SidebarItem` leaves outside its background.
+    private static let rowInset: CGFloat = 8
 
     struct PluginAnchor: Hashable {
         let kind: NectoPluginSidebarStore.Kind
@@ -33,7 +33,7 @@ struct NectoPluginSidebarRows: View {
     }
 
     let kind: NectoPluginSidebarStore.Kind
-    let siblingsByParent: [UUID?: [Section.Row]]
+    let rows: [Section.Row]
     let plugins: [String: NectoInstalledPlugin]
     let scale: CGFloat
     let selectedPluginID: String?
@@ -52,8 +52,9 @@ struct NectoPluginSidebarRows: View {
     }
 
     var body: some View {
-        let roots = siblingsByParent[nil, default: []]
-        ForEach(roots.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
+        // A folder and its plugins are separate elements: List rejects drops below an
+        // element that draws several rows, so nothing could land after an expanded folder.
+        ForEach(rows.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
             let row = entry.row
             switch row.item {
             case .plugin:
@@ -62,34 +63,15 @@ struct NectoPluginSidebarRows: View {
                 let isSelected = folder.isCollapsed && selectedPluginID.map {
                     plugins[$0] != nil && folder.pluginIDs.contains($0)
                 } == true
-                DisclosureGroup(isExpanded: expansion(for: folder)) {
-                    folderPlugins(folder.id)
-                } label: {
-                    folderLabel(folder, isSelected: isSelected)
-                        .modifier(FolderHighlight(
-                            isSelected: isSelected, scale: scale, leadingExtension: Self.backgroundLeadingExtension
-                        ))
-                        .overlay { dropRegions(for: row, center: .into(parentID: folder.id)) }
-                        .tag(entry.id)
-                        .listRowSeparator(.hidden)
-                        .itemProvider { actions.dragProvider(row) }
-                }
-                .listRowSeparator(.hidden)
+                // Not a DisclosureGroup: AppKit then reserves a chevron column in front of
+                // every row in the list, including the ones that cannot expand.
+                folderRow(folder, isSelected: isSelected)
+                    .overlay { dropRegions(for: row, center: .into(parentID: folder.id)) }
+                    .tag(entry.id)
+                    .itemProvider { actions.dragProvider(row) }
             }
         }
-        .onMove { sources, destination in
-            reorder(sources, to: destination, in: roots)
-        }
-    }
-
-    private func folderPlugins(_ folderID: UUID) -> some View {
-        let children = siblingsByParent[folderID, default: []]
-        return ForEach(children.map { IdentifiedRow(row: $0, kind: kind) }) { entry in
-            pluginEntry(entry)
-        }
-        .onMove { sources, destination in
-            reorder(sources, to: destination, in: children)
-        }
+        .onMove(perform: reorder)
     }
 
     @ViewBuilder
@@ -99,13 +81,14 @@ struct NectoPluginSidebarRows: View {
             pluginRow(plugin, isDimmed: row.isDimmed)
                 .id(PluginAnchor(kind: kind, id: id))
                 .overlay { dropRegions(for: row) }
+                .padding(.leading, row.parentID == nil ? 0 : NectoTheme.sidebarIndentation)
                 .tag(entry.id)
                 .itemProvider { actions.dragProvider(row) }
         }
     }
 
-    private func reorder(_ sources: IndexSet, to destination: Int, in siblings: [Section.Row]) {
-        guard let insertion = Section.insertion(from: sources, to: destination, in: siblings) else { return }
+    private func reorder(_ sources: IndexSet, to destination: Int) {
+        guard let insertion = Section.insertion(from: sources, to: destination, in: rows) else { return }
         actions.reorder(insertion.source.id, insertion.anchor.id, insertion.position, insertion.source.parentID)
     }
 
@@ -119,13 +102,7 @@ struct NectoPluginSidebarRows: View {
             allowsDrop: actions.allowsDrop, receive: actions.receiveDrop
         )
         .frame(minHeight: NectoTheme.rowHeight * scale)
-    }
-
-    private func expansion(for folder: Section.Folder) -> Binding<Bool> {
-        Binding(
-            get: { !folder.isCollapsed },
-            set: { actions.expandFolder(folder.id, $0) }
-        )
+        .padding(.leading, Self.rowInset)
     }
 
     private func pluginRow(_ plugin: NectoInstalledPlugin, isDimmed: Bool) -> some View {
@@ -136,10 +113,7 @@ struct NectoPluginSidebarRows: View {
             trailing: isDimmed ? NectoL10n.text("off") : plugin.manifest.version,
             isSelected: isSelected,
             scale: scale,
-            isDimmed: isDimmed,
-            leadingInset: 0,
-            iconSpacing: Self.iconSpacing,
-            backgroundLeadingExtension: Self.backgroundLeadingExtension
+            isDimmed: isDimmed
         )
         .contextMenu {
             if kind == .device {
@@ -151,44 +125,22 @@ struct NectoPluginSidebarRows: View {
         .plainRow(isSelected: isSelected)
     }
 
-    private func folderLabel(_ folder: Section.Folder, isSelected: Bool) -> some View {
-        let label = HStack(spacing: Self.iconSpacing) {
-            Image(systemName: "folder")
-                .frame(width: SidebarItem.iconWidth)
-                .accessibilityHidden(true)
-            Text(folder.name)
-                .lineLimit(1)
-                .truncationMode(.tail)
+    private func folderRow(_ folder: Section.Folder, isSelected: Bool) -> some View {
+        SidebarItem(
+            title: folder.name,
+            systemImage: folder.isCollapsed ? "chevron.right" : "chevron.down",
+            trailing: "",
+            isSelected: isSelected,
+            scale: scale,
+            isExpanded: !folder.isCollapsed
+        )
+        .accessibilityIdentifier("sidebar.plugin.folder.\(kind.rawValue).\(folder.id.uuidString)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction { actions.expandFolder(folder.id, folder.isCollapsed) }
+        .contextMenu {
+            Button(NectoL10n.text("Rename Folder")) { actions.renameFolder(folder) }
+            Button(NectoL10n.text("Delete Folder"), role: .destructive) { actions.deleteFolder(folder.id) }
         }
-        return label
-            .font(.necto(.label, scale: scale))
-            .foregroundStyle(isSelected ? NectoTheme.text : NectoTheme.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("sidebar.plugin.folder.\(kind.rawValue).\(folder.id.uuidString)")
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .contextMenu {
-                Button(NectoL10n.text("Rename Folder")) { actions.renameFolder(folder) }
-                Button(NectoL10n.text("Delete Folder"), role: .destructive) { actions.deleteFolder(folder.id) }
-            }
-    }
-}
-
-private struct FolderHighlight: ViewModifier {
-    let isSelected: Bool
-    let scale: CGFloat
-    let leadingExtension: CGFloat
-    @State private var isHovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: NectoTheme.radiusControl)
-                    .fill(isSelected ? NectoTheme.selected : isHovering ? NectoTheme.hover : .clear)
-                    .frame(height: NectoTheme.rowHeight * scale)
-                    .padding(.leading, -leadingExtension)
-                    .padding(.trailing, 8)
-                    .allowsHitTesting(false)
-            }
-            .onHover { isHovering = $0 }
+        .plainRow(isSelected: isSelected)
     }
 }
