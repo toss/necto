@@ -207,6 +207,7 @@
 "The release of %@ carries no plugin archive." = "%@ 릴리스에 플러그인 파일이 없어요.";
 "Runs Bash commands on this Mac, subject to the Shell Access policy in Settings." = "이 Mac에서 Bash 명령어를 실행해요. 설정의 셸 권한을 따라요.";
 "Asks you to add exact Bash commands to this plugin's approved list." = "특정 Bash 명령어를 이 플러그인의 승인 목록에 추가할지 물어요.";
+"Sends HTTPS requests to any server this Mac can reach and reads the responses, and HTTP requests to servers running on this Mac." = "이 Mac에서 접근할 수 있는 모든 서버에 HTTPS 요청을 보내고 응답을 읽어요. 이 Mac에서 실행 중인 서버에는 HTTP로도 보내요.";
 "GitHub answered %@ and would not say more." = "GitHub 응답: %@. 자세한 오류 정보는 없어요.";
 "This holds several plugins (%@). Install them one at a time, or give Necto the repository they were published from." = "플러그인이 여러 개 있어요(%@). 하나씩 설치하거나 GitHub 저장소 주소를 입력해 주세요.";
 "Updates" = "업데이트";

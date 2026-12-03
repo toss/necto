@@ -868,6 +868,7 @@ final class NectoAppModel {
             nectoVersion: Self.nectoVersion,
             installationID: Self.host.installationID
         ))
+        await registry.registerHostProvider(NectoHTTPRequestProvider())
         await registry.registerHostProvider(NectoFileSaveProvider())
         await registry.registerHostProvider(NectoFileRevealProvider())
         await registry.registerHostProvider(NectoHostTicksProvider())

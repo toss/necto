@@ -152,7 +152,9 @@ Global Full Access를 켜면 플러그인별·CLI별 셸 권한 검사를 건너
 
 ### 종류별로 할 수 있는 것
 
-디바이스 플러그인은 권한 요청을 포함한 `necto.desktop.shell.*`를 호출할 수 없어요.
+디바이스 플러그인은 권한 요청을 포함한 `necto.desktop.shell.*`와
+`necto.desktop.http.request`를 호출할 수 없어요. 둘 다 Mac에서 Necto 밖으로 나가는
+브리지인데 디바이스 플러그인은 Mac에 있는 사람이 승인한 적이 없기 때문이에요.
 저장된 셸 승인이나 Global Full Access가 있어도 호스트가 `PERMISSION_DENIED`를 반환해요.
 기존 패널은 계속 로드되며 device와 나머지 desktop 오퍼레이션은 기존대로 동작해요.
 
@@ -161,6 +163,7 @@ Global Full Access를 켜면 플러그인별·CLI별 셸 권한 검사를 건너
 | `necto.device.*` 바인딩 | 가능 | 설치 시 거부 |
 | `necto.desktop.*` 바인딩 | 가능 | 가능 |
 | `necto.desktop.shell.*` 호출 | 거부 | 셸 권한 정책 적용 |
+| `necto.desktop.http.request` 호출 | 거부 | 가능 |
 | 표시되는 때 | 앱이 연결되어 있는 동안 | 항상 |
 | 동의 | 앱에 패키지를 추가하는 것 | 설치 다이얼로그 |
 | 제거 | 앱에서 패키지 제거 | Settings, 또는 폴더 삭제 |
@@ -198,7 +201,7 @@ Global Full Access를 켜면 플러그인별·CLI별 셸 권한 검사를 건너
 | `outputSchema` | JSON Schema | 출력 또는 각 스트림 이벤트를 검증 |
 | `timeoutMs` | integer | 시간 제한(밀리초). `0`은 오퍼레이션 시간 제한 없음 |
 
-`timeoutMs`는 필수 필드예요. `0`이어도 셸 프로바이더가 별도로 정한 실행 제한은 적용돼요.
+`timeoutMs`는 필수 필드예요. `0`이어도 셸과 HTTP 프로바이더가 별도로 정한 제한은 적용돼요.
 
 CLI의 `plugin help`도 기존 설명과 스키마를 사용해요. 필수 필드·타입·열거형·제약은
 스키마에 두고 오퍼레이션의 `description`에는 사전 조건, 변경되는 내용, 입력값을
