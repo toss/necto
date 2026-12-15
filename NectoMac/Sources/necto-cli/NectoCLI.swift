@@ -140,7 +140,7 @@ struct Plugin: AsyncParsableCommand {
 
         static let configuration = CommandConfiguration(
             abstract: "Install a desktop plugin from a folder, ZIP or GitHub repository URL.",
-            discussion: "Remote is the default. Use --local for a built folder or ZIP. Necto validates the source, asks for approval, and returns the completed installation result."
+            discussion: "Remote is the default. Use --local for a built folder or ZIP. Necto validates the source, asks for approval, and returns the completed installation result. With --approve this command is the approval: Necto grants the bridges the plugin binds without showing its approval screen."
         )
 
         @Argument(help: "A repository URL or owner/repo; with --local, a built folder or ZIP.")
@@ -149,17 +149,27 @@ struct Plugin: AsyncParsableCommand {
         @Flag(exclusivity: .exclusive, help: "Source location. Defaults to --remote.")
         var mode: Mode = .remote
 
+        @Flag(name: .long, help: "Approve the plugin's bridges here instead of in Necto's approval screen.")
+        var approve = false
+
         @Flag(name: .long, help: "Print the completed installation result as JSON.")
         var json = false
 
         func request() throws -> NectoControlRequest {
             guard !source.isEmpty else { throw ValidationError("A plugin folder, ZIP or GitHub repository URL is required.") }
-            return .init(kind: .installPlugin, input: try NectoPluginInstallSource(argument: source, local: mode == .local).input)
+            return .init(
+                kind: .installPlugin,
+                input: try NectoPluginInstallSource(argument: source, local: mode == .local).input,
+                approve: approve ? true : nil
+            )
         }
 
         func run() async throws {
             let request = try request()
-            FileHandle.standardError.write(Data("Requesting installation. Review its approval in Necto when prompted…\n".utf8))
+            let notice = approve
+                ? "Requesting installation, approved from the command line…\n"
+                : "Requesting installation. Review its approval in Necto when prompted…\n"
+            FileHandle.standardError.write(Data(notice.utf8))
             let value: NectoJSONValue
             do {
                 value = try await Client().request(request)
@@ -171,6 +181,9 @@ struct Plugin: AsyncParsableCommand {
             }
             if json { print(try encodeJSON(value)); return }
             print("Installed \(value["pluginID"]?.stringValue ?? "plugin") \(value["version"]?.stringValue ?? "")")
+            if let bridges = value["approvedBridges"]?.arrayValue {
+                print("Approved bridges: \(bridges.compactMap(\.stringValue).joined(separator: ", "))")
+            }
             if value["enabled"]?.boolValue == false { print("The plugin is still disabled in Necto Settings.") }
         }
     }

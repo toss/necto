@@ -59,7 +59,8 @@ There is no `permissions` field. The bridges bound by a plugin's operations defi
 its requested permissions.
 
 For a desktop plugin, installation approval covers the requested bridges: the dialog
-lists every bridge, and declining leaves the plugin uninstalled. Local updates require
+lists every bridge, and declining leaves the plugin uninstalled. `necto install --approve`
+gives the same approval from the command line, without the dialog. Local updates require
 source confirmation again. Device plugins trust the app developer who registers them.
 Every call still validates its route and payload; shell execution also checks its
 separate runtime policy.

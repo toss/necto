@@ -27,7 +27,7 @@ private struct StubHandler: NectoControlHandling {
     var installForever = false
     var echoScope = false
 
-    func installPlugin(from source: NectoPluginInstallSource) async throws -> NectoJSONValue {
+    func installPlugin(from source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue {
         let path: String
         switch source {
         case let .localPath(value): path = value
@@ -40,7 +40,7 @@ private struct StubHandler: NectoControlHandling {
             try await Task.sleep(for: .milliseconds(20))
         }
         try Task.checkCancellation()
-        return ["installed": true, "pluginID": "sample", "path": .string(path)]
+        return ["installed": true, "pluginID": "sample", "path": .string(path), "approved": .bool(approve)]
     }
 
     func targets() async -> NectoJSONValue {
@@ -249,6 +249,17 @@ struct NectoControlServerTests {
         #expect(response.kind == .result)
         #expect(response.value?["installed"] == true)
         #expect(response.value?["path"] == "/tmp/My Plugin.zip")
+    }
+
+    @Test("an installation is approved by the caller only when the request says so")
+    func installApproval() async throws {
+        let (server, url) = try makeServer()
+        defer { server.stop() }
+        let client = try await TestClient(url)
+        try await client.session.send(NectoControlRequest(id: "reviewed", kind: .installPlugin, input: ["path": "/tmp/plugin.zip"]))
+        #expect(try await client.receive().value?["approved"] == false)
+        try await client.session.send(NectoControlRequest(id: "approved", kind: .installPlugin, input: ["path": "/tmp/plugin.zip"], approve: true))
+        #expect(try await client.receive().value?["approved"] == true)
     }
 
     @Test("installation refusal and invalid input do not report success")
