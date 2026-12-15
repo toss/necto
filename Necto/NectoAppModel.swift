@@ -335,8 +335,8 @@ final class NectoAppModel {
 
     // MARK: Installing
 
-    func installPluginFromCLI(source: NectoPluginInstallSource) async throws -> NectoJSONValue {
-        try await installer.installPluginFromCLI(source: source)
+    func installPluginFromCLI(source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue {
+        try await installer.installPluginFromCLI(source: source, approve: approve)
     }
     func beginInstallFromFile(updating plugin: NectoInstalledPlugin? = nil) { installer.beginInstallFromFile(updating: plugin) }
     func review(_ plugin: NectoInstalledPlugin) { installer.review(plugin) }
@@ -548,11 +548,11 @@ final class NectoAppModel {
             connectedApps: { [weak self] in
                 await MainActor.run { self?.connectedApps ?? [] }
             },
-            install: { [weak self] source in
+            install: { [weak self] source, approve in
                 guard let self else {
                     throw NectoBridgeError(code: .operationUnavailable, message: "Necto is closing.")
                 }
-                return try await self.installPluginFromCLI(source: source)
+                return try await self.installPluginFromCLI(source: source, approve: approve)
             },
             delete: { [weak self] id in
                 guard let self else { throw NectoBridgeError(code: .operationUnavailable, message: "Necto is closing.") }

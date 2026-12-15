@@ -68,6 +68,8 @@ final class InstallCoordinator {
 
     private struct CLIInstallation {
         let requestID: UUID
+        /// The caller approved the bridges itself, so no screen asks for this one.
+        let approves: Bool
         var pluginID: String?
         let continuation: CheckedContinuation<NectoJSONValue, any Error>
     }
@@ -189,7 +191,7 @@ final class InstallCoordinator {
         }
     }
 
-    func installPluginFromCLI(source: NectoPluginInstallSource) async throws -> NectoJSONValue {
+    func installPluginFromCLI(source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue {
         guard !isBusy,
               NSApplication.shared.modalWindow == nil,
               !NSApplication.shared.windows.contains(where: { $0.attachedSheet != nil }) else {
@@ -200,7 +202,7 @@ final class InstallCoordinator {
         let requestID = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                cliInstallation = CLIInstallation(requestID: requestID, continuation: continuation)
+                cliInstallation = CLIInstallation(requestID: requestID, approves: approve, continuation: continuation)
                 switch source {
                 case let .localPath(path):
                     stageLocal(from: URL(filePath: path), cliRequestID: requestID)
@@ -287,7 +289,8 @@ final class InstallCoordinator {
             defer { isFetching = false }
             await stage(from: source, expectedPluginID: expectedPluginID, cliRequestID: cliRequestID)
             guard !Task.isCancelled else { return }
-            if let cliRequestID, pendingInstall == nil { failCLIInstallation(requestID: cliRequestID) }
+            // Nothing pending is a failure unless an approved one is already committing.
+            if let cliRequestID, pendingInstall == nil, !isCommitting { failCLIInstallation(requestID: cliRequestID) }
         }
     }
 
@@ -315,6 +318,9 @@ final class InstallCoordinator {
             pendingInstall = PendingInstall(staged: staged, origin: origin)
             if let cliRequestID, cliInstallation?.requestID == cliRequestID {
                 cliInstallation?.pluginID = staged.manifest.id
+                // Confirmed in the same turn it was staged, so the approval screen
+                // is never drawn for an installation its caller already approved.
+                if cliInstallation?.approves == true { confirmInstall() }
             }
         } catch {
             if Task.isCancelled { return }
@@ -449,7 +455,7 @@ final class InstallCoordinator {
                 failures.append("\(next.offer.manifest?.name ?? next.offer.assetName): \(failure)")
             }
             if let requestID = next.cliRequestID, pendingInstall == nil {
-                failCLIInstallation(requestID: requestID)
+                if !isCommitting { failCLIInstallation(requestID: requestID) }
                 return
             }
         }
@@ -557,13 +563,20 @@ final class InstallCoordinator {
                 isCommitting = false
                 if let cliRequest {
                     if let plugin = plugins.first(where: { $0.id == staged.manifest.id && $0.contentIdentity == staged.archive.contentHash }) {
-                        completeCLIInstallation(requestID: cliRequest.requestID, result: .success([
+                        var result: [String: NectoJSONValue] = [
                             "installed": true,
                             "pluginID": .string(plugin.id),
                             "name": .string(plugin.manifest.name),
                             "version": .string(plugin.manifest.version),
                             "enabled": .bool(!NectoPluginLibrary.disabledIDs.contains(plugin.id)),
-                        ]))
+                        ]
+                        // No screen listed them, so the answer does.
+                        if cliRequest.approves {
+                            result["approvedBridges"] = .array(
+                                Set(plugin.manifest.operations.map(\.binding.identity)).sorted().map(NectoJSONValue.string)
+                            )
+                        }
+                        completeCLIInstallation(requestID: cliRequest.requestID, result: .success(.object(result)))
                     } else {
                         completeCLIInstallation(requestID: cliRequest.requestID, result: .failure(
                             NectoBridgeError(code: .providerFailed, message: "Files were installed, but the plugin did not load. Check Necto Settings.")
