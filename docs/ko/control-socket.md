@@ -111,6 +111,7 @@ necto install https://github.com/owner/plugins --remote
 necto install https://github.com/owner/plugins/releases/tag/v1.2.0
 necto install ./dist --local               # approve in Necto; wait for installation
 necto install ./my-plugin.zip --local
+necto install ./dist --local --approve     # approve the bridges here; no approval screen
 necto delete com.example.plugin --json     # ID from plugin list; moves files to Trash
 necto shell run 'git status --short'       # shell policy is managed in Necto Settings
 ```
@@ -153,7 +154,11 @@ Necto가 꺼져 있어도 설치할 수 있어요. 같은 내용으로 다시 �
 
 `install`의 기본 모드는 `--remote`예요. `owner/repo`는 GitHub.com으로 해석하고
 HTTPS 저장소·릴리스 URL도 받을 수 있어요. 로컬 폴더와 ZIP은 `--local`이 필요하며
-`--local`과 `--remote`를 함께 사용할 수 없어요. `necto plugin install`과
+`--local`과 `--remote`를 함께 사용할 수 없어요. `--approve`를 주면 스크립트나
+에이전트가 쓸 수 있도록 명령 자체가 승인이 돼요. 새 설치, 재설치, 내용이 바뀐 로컬
+출처 모두 승인 창 없이 플러그인이 바인딩한 브리지를 허용하고, 결과의
+`approvedBridges`에 그 목록을 담아요. 그 설치 한 번에만 적용되고, 셸 명령은 별도
+정책을 그대로 따르며, 플러그인이 여러 개인 릴리스는 여전히 Necto에서 골라야 해요. `necto plugin install`과
 `necto-cli plugin install`도 같은 옵션을 지원해요.
 
 설정 → 일반 → 명령줄 도구에서 **CLI 설치**를 누르고 macOS 관리자 인증을 진행하세요.

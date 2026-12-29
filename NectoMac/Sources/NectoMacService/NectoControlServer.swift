@@ -15,7 +15,9 @@ import Foundation
 public protocol NectoControlHandling: Sendable {
     func targets() async -> NectoJSONValue
     func plugins(app: String?, device: String?, desktop: Bool, pluginID: String?, operationID: String?) async throws -> NectoJSONValue
-    func installPlugin(from source: NectoPluginInstallSource) async throws -> NectoJSONValue
+    /// `approve` installs without the approval screen: the caller has said yes to the
+    /// bridges the plugin binds. Shell commands keep their own policy.
+    func installPlugin(from source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue
     func deletePlugin(id: String) async throws -> NectoJSONValue
     func sidebar(_ request: NectoSidebarRequest) async throws -> NectoJSONValue
     func invoke(
@@ -42,7 +44,7 @@ public extension NectoControlHandling {
     func deletePlugin(id: String) async throws -> NectoJSONValue {
         throw NectoBridgeError(code: .operationUnavailable, message: "This host does not support plugin deletion.")
     }
-    func installPlugin(from source: NectoPluginInstallSource) async throws -> NectoJSONValue {
+    func installPlugin(from source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue {
         throw NectoBridgeError(code: .operationUnavailable, message: "This host does not support plugin installation.")
     }
     func sidebar(_ request: NectoSidebarRequest) async throws -> NectoJSONValue {
@@ -276,7 +278,7 @@ public final class NectoControlServer: @unchecked Sendable {
 
             case .installPlugin:
                 let source = try NectoPluginInstallSource(input: request.input ?? .null)
-                let value = try await handler.installPlugin(from: source)
+                let value = try await handler.installPlugin(from: source, approve: request.approve == true)
                 responder.send(.init(id: request.id, kind: .result, value: value))
 
             case .deletePlugin:

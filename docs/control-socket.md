@@ -118,6 +118,7 @@ necto install https://github.com/owner/plugins --remote
 necto install https://github.com/owner/plugins/releases/tag/v1.2.0
 necto install ./dist --local               # approve in Necto; wait for installation
 necto install ./my-plugin.zip --local
+necto install ./dist --local --approve     # approve the bridges here; no approval screen
 necto delete com.example.plugin --json     # ID from plugin list; moves files to Trash
 necto shell run 'git status --short'       # shell policy is managed in Necto Settings
 ```
@@ -237,7 +238,12 @@ session if it does not discover the new skill.
 
 `install` defaults to `--remote`; `owner/repo` resolves on GitHub.com and HTTPS
 repository/release URLs are accepted. Filesystem folders and ZIPs require `--local`.
-`--local` and `--remote` are mutually exclusive. `necto plugin install` and
+`--local` and `--remote` are mutually exclusive. `--approve` makes the command itself the
+approval, for a script or an agent: Necto grants the bridges the plugin binds without
+showing its approval screen, for a new installation, a reinstallation or a changed
+local source alike, and the result lists them as `approvedBridges`. It covers that one
+installation and nothing after it; shell commands keep their own policy, and a release
+holding several plugins still asks which in Necto. `necto plugin install` and
 `necto-cli plugin install` accept the same options. In Settings → General → Command
 line tool, click **Install CLI** and approve the macOS administrator prompt. This
 links `necto` and `necto-cli` in `/usr/local/bin` to the bundled executable. Existing

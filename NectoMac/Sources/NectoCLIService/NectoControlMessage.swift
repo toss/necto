@@ -22,6 +22,7 @@ public struct NectoControlRequest: Sendable, Codable {
         /// Scoped plugin summaries, or operation help selected by plugin and operation IDs.
         case plugins
         /// Install from a local path or repository URL through the app's approval flow.
+        /// With `approve`, the caller's request is the approval and no screen asks.
         case installPlugin
         /// Remove an installed desktop plugin through the app's removal path.
         case deletePlugin
@@ -47,6 +48,8 @@ public struct NectoControlRequest: Sendable, Codable {
     public let device: String?
     /// Select installed desktop plugins instead of plugins carried by an app.
     public let desktop: Bool?
+    /// Set by an installation whose caller approves the plugin's bridges itself.
+    public let approve: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -56,7 +59,8 @@ public struct NectoControlRequest: Sendable, Codable {
         input: NectoJSONValue? = nil,
         app: String? = nil,
         device: String? = nil,
-        desktop: Bool? = nil
+        desktop: Bool? = nil,
+        approve: Bool? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -66,6 +70,7 @@ public struct NectoControlRequest: Sendable, Codable {
         self.app = app
         self.device = device
         self.desktop = desktop
+        self.approve = approve
     }
 }
 

@@ -10,14 +10,14 @@ import Foundation
 public struct NectoControlBridge: NectoControlHandling {
     private let registry: NectoPluginRegistry
     private let connectedApps: @Sendable () async -> [NectoConnectedApp]
-    private let install: @Sendable (NectoPluginInstallSource) async throws -> NectoJSONValue
+    private let install: @Sendable (NectoPluginInstallSource, Bool) async throws -> NectoJSONValue
     private let delete: @Sendable (String) async throws -> NectoJSONValue
     private let handleSidebar: @Sendable (NectoSidebarRequest) async throws -> NectoJSONValue
 
     public init(
         registry: NectoPluginRegistry,
         connectedApps: @escaping @Sendable () async -> [NectoConnectedApp],
-        install: @escaping @Sendable (NectoPluginInstallSource) async throws -> NectoJSONValue = { _ in
+        install: @escaping @Sendable (NectoPluginInstallSource, Bool) async throws -> NectoJSONValue = { _, _ in
             throw NectoBridgeError(code: .operationUnavailable, message: "Plugin installation is unavailable.")
         },
         delete: @escaping @Sendable (String) async throws -> NectoJSONValue = { _ in
@@ -36,8 +36,8 @@ public struct NectoControlBridge: NectoControlHandling {
 
     public func deletePlugin(id: String) async throws -> NectoJSONValue { try await delete(id) }
 
-    public func installPlugin(from source: NectoPluginInstallSource) async throws -> NectoJSONValue {
-        try await install(source)
+    public func installPlugin(from source: NectoPluginInstallSource, approve: Bool) async throws -> NectoJSONValue {
+        try await install(source, approve)
     }
 
     public func sidebar(_ request: NectoSidebarRequest) async throws -> NectoJSONValue {

@@ -52,7 +52,8 @@ After validation, it prints the `gh` command to run next.
 To try a built plugin locally before publishing, keep Necto running and use
 `necto install dist --local` (or pass a ZIP with `--local`). Review its source and bridges in
 Necto's approval window; the command waits for the installation result. Add
-`--json` for a machine-readable result. Both the CLI and app must support this command.
+`--json` for a machine-readable result. Add `--approve` to approve the bridges from the
+command line instead of in that window. Both the CLI and app must support this command.
 
 The same command accepts a GitHub repository URL:
 

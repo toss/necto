@@ -128,6 +128,15 @@ struct NectoCLICommandTests {
             .appending(path: "plugins/My Plugin/dist").standardizedFileURL.path)
     }
 
+    @Test("install asks Necto to approve only when --approve is given")
+    func buildsApprovedInstallRequest() throws {
+        let approved = try #require(try NectoCLI.parseAsRoot(["install", "/tmp/plugin.zip", "--local", "--approve"]) as? Plugin.Install)
+        #expect(try approved.request().approve == true)
+        #expect(try approved.request().input?["path"] == "/tmp/plugin.zip")
+        let reviewed = try #require(try NectoCLI.parseAsRoot(["install", "owner/plugins"]) as? Plugin.Install)
+        #expect(try reviewed.request().approve == nil)
+    }
+
     @Test("install accepts an absolute zip path and rejects an empty path")
     func validatesInstallPath() throws {
         let parsed = try NectoCLI.parseAsRoot(["plugin", "install", "/tmp/plugin.zip", "--local"])
